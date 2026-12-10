@@ -12,6 +12,9 @@
     <!-- Generador Oficial de Códigos QR Escaneables ISO/IEC 18004 -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 
+    <!-- Iconos Profesionales Lucide -->
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+
     <!-- Estilos CSS Externos -->
     <link rel="stylesheet" href="styles.css">
 </head>
@@ -640,6 +643,44 @@
 
         function isValidNumbersOnly(str) {
             return /^\d+$/.test(String(str || '').trim());
+        }
+
+        function lucideIcon(name, cls) {
+            return '<i data-lucide="' + name + '" class="' + (cls || 'w-3.5 h-3.5 shrink-0') + '"></i>';
+        }
+
+        var selectAllowedMap = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+
+        function snapshotSelectOptions(rootEl) {
+            if (!selectAllowedMap || !rootEl) return;
+            var selects = rootEl.querySelectorAll('select');
+            for (var i = 0; i < selects.length; i++) {
+                var sel = selects[i];
+                if (selectAllowedMap.has(sel)) continue;
+                var vals = [];
+                for (var o = 0; o < sel.options.length; o++) {
+                    vals.push(sel.options[o].value);
+                }
+                selectAllowedMap.set(sel, vals);
+            }
+        }
+
+        function validateSelectIntegrity(sel) {
+            if (!selectAllowedMap || !sel || !selectAllowedMap.has(sel)) return true;
+            var allowed = selectAllowedMap.get(sel);
+            if (allowed.indexOf(sel.value) === -1) {
+                if (allowed.length > 0) sel.value = allowed[0];
+                notify('Acción bloqueada: el valor seleccionado no es válido.');
+                return false;
+            }
+            return true;
+        }
+
+        function refreshLucideIcons() {
+            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                try { window.lucide.createIcons(); } catch (e) {}
+            }
+            snapshotSelectOptions(document);
         }
 
         function confirmDangerousAction(title, message, confirmBtnText, onConfirm) {
@@ -1858,9 +1899,9 @@
                                 '</div>' +
                             '</div>' +
                             '<div class="flex flex-wrap items-center gap-2 mobile-header-actions">' +
-                                '<button onclick="openCustomizeClubModal()" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 text-xs font-extrabold cursor-pointer">Escudo & Cat.</button>' +
-                                '<button onclick="openNewPlayerModal()" class="btn-primary-gradient px-3.5 py-2 text-xs font-black">+ Jugador</button>' +
-                                '<button onclick="logoutSession()" class="px-3.5 py-2 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-extrabold cursor-pointer">Salir</button>' +
+                                '<button onclick="openCustomizeClubModal()" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 text-xs font-extrabold cursor-pointer">' + lucideIcon('shield') + ' Escudo & Cat.</button>' +
+                                '<button onclick="openNewPlayerModal()" class="btn-primary-gradient px-3.5 py-2 text-xs font-black">' + lucideIcon('user-plus') + ' Jugador</button>' +
+                                '<button onclick="logoutSession()" class="px-3.5 py-2 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-extrabold cursor-pointer">' + lucideIcon('log-out') + ' Salir</button>' +
                             '</div>' +
                         '</div>' +
 
@@ -1868,20 +1909,20 @@
                         '<div class="p-3 rounded-2xl bg-slate-900/80 border border-cyan-500/25 space-y-2">' +
                             '<div class="flex items-center justify-between gap-2">' +
                                 '<span class="text-[11px] font-mono uppercase text-cyan-400 font-black">Equipos de ' + rootClub.name + ' (' + subTeams.length + ')</span>' +
-                                '<button onclick="openCreateSubTeamModal()" class="px-2.5 py-1 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[11px] font-black cursor-pointer whitespace-nowrap">Nuevo Equipo</button>' +
+                                '<button onclick="openCreateSubTeamModal()" class="px-2.5 py-1 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[11px] font-black cursor-pointer whitespace-nowrap">' + lucideIcon('plus') + ' Nuevo Equipo</button>' +
                             '</div>' +
                             '<div class="mobile-nav-scroll">' + subTeamButtonsHtml + '</div>' +
                         '</div>' +
 
                         '<!-- Barra de Navegación del Dueño del Club (7 Vistas — Deslizable en Móvil) -->' +
                         '<div class="mobile-nav-scroll pt-3 border-t border-slate-800/80">' +
-                            '<button onclick="clubSection=\'pitch\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (clubSection === 'pitch' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">Pizarra</button>' +
-                            '<button onclick="clubSection=\'squad\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (clubSection === 'squad' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">Plantel (' + roster.length + ')</button>' +
-                            '<button onclick="clubSection=\'staff\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (clubSection === 'staff' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">Cuerpo Téc. (' + clubStaffList.length + ')</button>' +
-                            '<button onclick="clubSection=\'tournaments\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (clubSection === 'tournaments' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">Torneos (' + enrolledTourneys.length + ')</button>' +
-                            '<button onclick="clubSection=\'calendar\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (clubSection === 'calendar' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">Partidos</button>' +
-                            '<button onclick="clubSection=\'standings\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (clubSection === 'standings' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">Posiciones</button>' +
-                            '<button onclick="clubSection=\'payments\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (clubSection === 'payments' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">Pagos</button>' +
+                            '<button onclick="clubSection=\'pitch\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (clubSection === 'pitch' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">' + lucideIcon('layout-grid') + ' Pizarra</button>' +
+                            '<button onclick="clubSection=\'squad\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (clubSection === 'squad' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">' + lucideIcon('users') + ' Plantel (' + roster.length + ')</button>' +
+                            '<button onclick="clubSection=\'staff\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (clubSection === 'staff' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">' + lucideIcon('briefcase') + ' Cuerpo Téc. (' + clubStaffList.length + ')</button>' +
+                            '<button onclick="clubSection=\'tournaments\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (clubSection === 'tournaments' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">' + lucideIcon('trophy') + ' Torneos (' + enrolledTourneys.length + ')</button>' +
+                            '<button onclick="clubSection=\'calendar\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (clubSection === 'calendar' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">' + lucideIcon('calendar') + ' Partidos</button>' +
+                            '<button onclick="clubSection=\'standings\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (clubSection === 'standings' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">' + lucideIcon('bar-chart-2') + ' Posiciones</button>' +
+                            '<button onclick="clubSection=\'payments\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (clubSection === 'payments' ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">' + lucideIcon('credit-card') + ' Pagos</button>' +
                         '</div>' +
                     '</header>';
 
@@ -1966,10 +2007,11 @@
                         '<td class="py-2.5 text-center font-mono text-xs text-amber-400 font-bold">' + goals + ' </td>' +
                         '<td class="py-2.5 text-right pr-2">' +
                             '<div class="mobile-action-group">' +
-                                '<button onclick="openOfficialCarnetModal(\'player\', \'' + pl.id + '\')" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[11px] font-bold cursor-pointer">Carnet</button>' +
-                                '<button onclick="openPlayerDossierModal(\'' + pl.id + '\')" class="px-2.5 py-1.5 rounded-xl bg-slate-800 text-slate-200 text-[11px] font-bold border-0 cursor-pointer">Docs</button>' +
+                                '<button onclick="openOfficialCarnetModal(\'player\', \'' + pl.id + '\')" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[11px] font-bold cursor-pointer">' + lucideIcon('id-card') + ' Carnet</button>' +
+                                '<button onclick="openPlayerDossierModal(\'' + pl.id + '\')" class="px-2.5 py-1.5 rounded-xl bg-slate-800 text-slate-200 text-[11px] font-bold border-0 cursor-pointer">' + lucideIcon('file-text') + ' Docs</button>' +
+                                '<button onclick="openEditPlayerModal(\'' + pl.id + '\')" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[11px] font-bold cursor-pointer">' + lucideIcon('pencil') + ' Editar</button>' +
                                 actionBtn +
-                                '<button onclick="handleDeletePlayer(\'' + pl.id + '\')" class="px-2.5 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 text-[11px] font-bold cursor-pointer" title="Eliminar jugador">Eliminar</button>' +
+                                '<button onclick="handleDeletePlayer(\'' + pl.id + '\')" class="px-2.5 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 text-[11px] font-bold cursor-pointer" title="Eliminar jugador">' + lucideIcon('trash-2') + ' Eliminar</button>' +
                             '</div>' +
                         '</td>' +
                     '</tr>';
@@ -2128,10 +2170,13 @@
                             (hasDoc ? 'Docs Cargados' : 'Ficha Base') +
                         '</span>' +
                     '</td>' +
-                    '<td class="py-3 text-right pr-2 space-x-1">' +
-                        '<button onclick="openOfficialCarnetModal(\'player\', \'' + p.id + '\')" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold cursor-pointer">Carnet</button>' +
-                        '<button onclick="openPlayerDossierModal(\'' + p.id + '\')" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-xs font-bold cursor-pointer">Docs</button>' +
-                        '<button onclick="handleDeletePlayer(\'' + p.id + '\')" class="px-2.5 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-bold cursor-pointer" title="Dar de baja del plantel">Baja</button>' +
+                    '<td class="py-3 text-right pr-2">' +
+                        '<div class="mobile-action-group">' +
+                            '<button onclick="openOfficialCarnetModal(\'player\', \'' + p.id + '\')" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold cursor-pointer">' + lucideIcon('id-card') + ' Carnet</button>' +
+                            '<button onclick="openPlayerDossierModal(\'' + p.id + '\')" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-xs font-bold cursor-pointer">' + lucideIcon('file-text') + ' Docs</button>' +
+                            '<button onclick="openEditPlayerModal(\'' + p.id + '\')" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold cursor-pointer">' + lucideIcon('pencil') + ' Editar</button>' +
+                            '<button onclick="handleDeletePlayer(\'' + p.id + '\')" class="px-2.5 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-bold cursor-pointer" title="Dar de baja del plantel">' + lucideIcon('trash-2') + ' Baja</button>' +
+                        '</div>' +
                     '</td>' +
                 '</tr>';
             }
@@ -2186,11 +2231,12 @@
                         '</div>' +
                     '</div>' +
                     '<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">' +
-                        '<div class="flex gap-1.5">' +
-                            '<button onclick="openOfficialCarnetModal(\'staff\', \'' + st.id + '\')" class="px-3 py-2 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold cursor-pointer">Carnet</button>' +
-                            '<button onclick="openStaffDossierModal(\'' + st.id + '\')" class="px-3 py-2 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-xs font-bold cursor-pointer">Ver Documentos</button>' +
+                        '<div class="flex flex-wrap gap-1.5">' +
+                            '<button onclick="openOfficialCarnetModal(\'staff\', \'' + st.id + '\')" class="px-3 py-2 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold cursor-pointer">' + lucideIcon('id-card') + ' Carnet</button>' +
+                            '<button onclick="openStaffDossierModal(\'' + st.id + '\')" class="px-3 py-2 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-xs font-bold cursor-pointer">' + lucideIcon('file-text') + ' Docs</button>' +
+                            '<button onclick="openEditStaffModal(\'' + st.id + '\')" class="px-3 py-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold cursor-pointer">' + lucideIcon('pencil') + ' Editar</button>' +
                         '</div>' +
-                        '<button onclick="handleDeleteClubStaff(\'' + st.id + '\')" class="px-3 py-2 rounded-xl bg-rose-500/15 text-rose-300 border border-rose-500/30 text-xs font-bold cursor-pointer">Eliminar</button>' +
+                        '<button onclick="handleDeleteClubStaff(\'' + st.id + '\')" class="px-3 py-2 rounded-xl bg-rose-500/15 text-rose-300 border border-rose-500/30 text-xs font-bold cursor-pointer">' + lucideIcon('trash-2') + ' Eliminar</button>' +
                     '</div>' +
                 '</div>';
             }
@@ -2458,7 +2504,15 @@
 
                 var actionBtnHtml = '';
                 if (py.status === 'unpaid' || py.status === 'rejected') {
-                    actionBtnHtml = '<button onclick="openUploadDebtReceiptModal(\'' + py.id + '\')" class="btn-primary-gradient px-3 py-1.5 text-xs font-black">Subir Comprobante</button>';
+                    actionBtnHtml = '<div class="mobile-action-group">' +
+                        '<button onclick="openUploadDebtReceiptModal(\'' + py.id + '\')" class="btn-primary-gradient px-3 py-1.5 text-xs font-black">Subir Comprobante</button>' +
+                        (py.status === 'rejected' ? '<button onclick="openEditPaymentModal(\'' + py.id + '\')" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold cursor-pointer">' + lucideIcon('pencil') + ' Editar</button>' : '') +
+                    '</div>';
+                } else if (py.status === 'pending') {
+                    actionBtnHtml = '<div class="mobile-action-group">' +
+                        '<button onclick="openPaymentReceiptModal(\'' + py.id + '\')" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-xs font-bold cursor-pointer">Ver Comprobante</button>' +
+                        '<button onclick="openEditPaymentModal(\'' + py.id + '\')" class="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold cursor-pointer">' + lucideIcon('pencil') + ' Editar</button>' +
+                    '</div>';
                 } else {
                     actionBtnHtml = '<button onclick="openPaymentReceiptModal(\'' + py.id + '\')" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-xs font-bold cursor-pointer">Ver Comprobante</button>';
                 }
@@ -2483,6 +2537,11 @@
                     ? '<span class="px-2 py-0.5 rounded text-[10px] font-black bg-amber-500/20 text-amber-300">' + pendingCount + ' PAGO(S) NO VERIFICADO(S)</span>'
                     : '<span class="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-500/20 text-emerald-400">CLUB SOLVENTE AL DÍA</span>';
 
+            var enrolledCount = 0;
+            for (var tIdx = 0; tIdx < (db.tournaments || []).length; tIdx++) {
+                if ((db.tournaments[tIdx].teamIds || []).indexOf(club.id) !== -1) enrolledCount++;
+            }
+
             return '<div class="space-y-4">' +
                 '<div class="glass-panel p-4 sm:p-5 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-3">' +
                     '<div>' +
@@ -2493,7 +2552,9 @@
                         '<h2 class="text-lg font-black text-white m-0 mt-0.5">Deudas y Pagos de Inscripción / Arbitraje — ' + club.name + '</h2>' +
                         '<p class="text-xs text-slate-400 m-0">Al inscribirte en un torneo se crea la deuda de inscripción y al generarse las jornadas se añade el arbitraje de cada fecha. Sube tu capture para que el Organizador verifique el pago.</p>' +
                     '</div>' +
-                    '<button onclick="openNewPaymentModal()" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 text-xs font-extrabold cursor-pointer">Reportar Otro Pago</button>' +
+                    (enrolledCount > 0
+                        ? '<button onclick="openNewPaymentModal()" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 text-xs font-extrabold cursor-pointer">Reportar Otro Pago</button>'
+                        : '<span class="px-3 py-2 rounded-xl bg-slate-900/80 text-slate-400 border border-slate-700/70 text-[11px] font-bold">Inscribe el equipo en un torneo para reportar pagos</span>') +
                 '</div>' +
                 '<div class="glass-panel p-4 sm:p-5 border border-slate-800 overflow-x-auto">' +
                     '<table class="w-full text-left border-collapse text-xs sm:text-sm">' +
@@ -2511,6 +2572,50 @@
                     '</table>' +
                 '</div>' +
             '</div>';
+        }
+
+        function sanitizeUsdAmount(el) {
+            if (!el) return;
+            var val = el.value.replace(/[^0-9.]/g, '');
+            var parts = val.split('.');
+            if (parts.length > 2) val = parts[0] + '.' + parts.slice(1).join('');
+            if (parts[1] && parts[1].length > 2) val = parts[0] + '.' + parts[1].slice(0, 2);
+            if (el.value !== val) el.value = val;
+        }
+
+        function extractNumericAmount(str) {
+            var cleaned = String(str || '').replace(/[^0-9.]/g, '');
+            var num = parseFloat(cleaned);
+            if (isNaN(num) || num <= 0) return '150';
+            return Number.isInteger(num) ? String(num) : num.toFixed(2);
+        }
+
+        function updatePaymentMethodRefUI(methodId, wrapId, inputId, labelId) {
+            var methodEl = document.getElementById(methodId);
+            var wrapEl = document.getElementById(wrapId);
+            var inputEl = document.getElementById(inputId);
+            var labelEl = document.getElementById(labelId);
+            if (!methodEl || !wrapEl || !inputEl) return;
+
+            var m = methodEl.value || '';
+            if (m.indexOf('Efectivo') !== -1) {
+                wrapEl.style.display = 'none';
+                inputEl.required = false;
+                inputEl.value = '';
+            } else if (m === 'Pago Móvil') {
+                wrapEl.style.display = 'block';
+                inputEl.required = true;
+                inputEl.maxLength = 4;
+                inputEl.placeholder = 'Últimos 4 dígitos (Ej: 1234)';
+                inputEl.value = inputEl.value.replace(/\D/g, '').slice(0, 4);
+                if (labelEl) labelEl.innerHTML = 'Últimos 4 dígitos de referencia <span class="text-rose-400">*</span>';
+            } else {
+                wrapEl.style.display = 'block';
+                inputEl.required = true;
+                inputEl.maxLength = 20;
+                inputEl.placeholder = 'Ej: 98234100';
+                if (labelEl) labelEl.innerHTML = 'N° de Referencia / Recibo <span class="text-rose-400">*</span>';
+            }
         }
 
         function openUploadDebtReceiptModal(paymentId) {
@@ -2542,16 +2647,16 @@
                         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
                             '<div>' +
                                 '<label class="block font-bold text-slate-300 mb-1">Método de Pago</label>' +
-                                '<select id="debt-pay-method" class="fallback-input">' +
+                                '<select id="debt-pay-method" onchange="updatePaymentMethodRefUI(\'debt-pay-method\', \'debt-ref-wrap\', \'debt-pay-ref\', \'debt-ref-label\')" class="fallback-input">' +
                                     '<option value="Pago Móvil">Pago Móvil</option>' +
                                     '<option value="Zelle">Zelle</option>' +
                                     '<option value="Transferencia Bancaria">Transferencia Bancaria</option>' +
                                     '<option value="Efectivo Divisas">Efectivo Divisas</option>' +
                                 '</select>' +
                             '</div>' +
-                            '<div>' +
-                                '<label class="block font-bold text-slate-300 mb-1">N° de Referencia / Recibo <span class="text-rose-400">*</span></label>' +
-                                '<input type="text" inputmode="numeric" maxlength="20" id="debt-pay-ref" required oninput="sanitizeNumbersOnly(this)" placeholder="Ej: 98234100" class="fallback-input font-mono">' +
+                            '<div id="debt-ref-wrap">' +
+                                '<label id="debt-ref-label" class="block font-bold text-slate-300 mb-1">Últimos 4 dígitos de referencia <span class="text-rose-400">*</span></label>' +
+                                '<input type="text" inputmode="numeric" maxlength="4" id="debt-pay-ref" required oninput="sanitizeNumbersOnly(this)" placeholder="Últimos 4 dígitos (Ej: 1234)" class="fallback-input font-mono">' +
                             '</div>' +
                         '</div>' +
                         '<div class="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/40 space-y-2">' +
@@ -2560,9 +2665,10 @@
                             '<div id="st-debt-doc" class="text-[11px] text-amber-300">Adjunta la imagen del comprobante. Quedará en estado "No Verificado" hasta que el Organizador lo apruebe.</div>' +
                             '<img id="pr-debt-doc" style="display:none; max-height:140px; border-radius:10px; border:1px solid #10B981;" alt="Comprobante">' +
                         '</div>' +
+                        '<p id="debt-pay-error" style="display:none;" class="text-xs text-rose-400 font-bold m-0 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30"></p>' +
                         '<div class="flex justify-end gap-2 pt-2">' +
                             '<button type="button" onclick="closeGlobalModal()" class="px-4 py-2.5 rounded-xl bg-slate-800 text-slate-300 font-bold border-0 cursor-pointer">Cancelar</button>' +
-                            '<button type="submit" class="btn-primary-gradient px-5 py-2.5 text-xs sm:text-sm font-black">Enviar Comprobante para Verificación</button>' +
+                            '<button type="submit" id="debt-submit-btn" class="btn-primary-gradient px-5 py-2.5 text-xs sm:text-sm font-black">Enviar Comprobante para Verificación</button>' +
                         '</div>' +
                     '</form>' +
                 '</div>';
@@ -2572,8 +2678,57 @@
         function handleUploadDebtReceipt(e, paymentId) {
             e.preventDefault();
             var method = document.getElementById('debt-pay-method').value;
-            var ref = document.getElementById('debt-pay-ref').value.trim();
+            var rawRef = document.getElementById('debt-pay-ref').value.trim();
+            var errEl = document.getElementById('debt-pay-error');
+            var submitBtn = document.getElementById('debt-submit-btn');
+            if (errEl) errEl.style.display = 'none';
+
+            function showDebtErr(msg) {
+                if (errEl) {
+                    errEl.textContent = msg;
+                    errEl.style.display = 'block';
+                }
+            }
+
+            var ref = rawRef;
+            if (method.indexOf('Efectivo') !== -1) {
+                ref = 'Efectivo (Sin referencia)';
+            } else if (method === 'Pago Móvil') {
+                if (!/^\d{4}$/.test(rawRef)) {
+                    showDebtErr('Para Pago Móvil debes ingresar exactamente los últimos 4 dígitos numéricos de la referencia.');
+                    return;
+                }
+            } else {
+                if (!/^\d{4,20}$/.test(rawRef)) {
+                    showDebtErr('La referencia debe contener solo números (entre 4 y 20 dígitos).');
+                    return;
+                }
+            }
+
             var receiptDoc = pendingUploads.debtReceipt || SAMPLE_DOC_SVG;
+
+            if (typeof window.fetch === 'function' && window.location.protocol !== 'file:') {
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.textContent = 'Enviando...';
+                }
+                apiRequest('PUT', '/api/payments/' + paymentId + '/receipt', {
+                    method: method,
+                    reference: ref,
+                    receiptDoc: receiptDoc
+                }, function() {
+                    closeGlobalModal();
+                    renderViewport();
+                    notify('Comprobante enviado. Aparecerá como "No Verificado" hasta que el Organizador lo verifique.');
+                }, function(errMsg) {
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Enviar Comprobante para Verificación';
+                    }
+                    showDebtErr(errMsg || 'No se pudo enviar el comprobante.');
+                });
+                return;
+            }
 
             for (var i = 0; i < db.payments.length; i++) {
                 if (db.payments[i].id === paymentId) {
@@ -2587,11 +2742,6 @@
             closeGlobalModal();
             saveDB();
             renderViewport();
-            apiRequest('PUT', '/api/payments/' + paymentId + '/receipt', {
-                method: method,
-                reference: ref,
-                receiptDoc: receiptDoc
-            });
             notify('Comprobante enviado. Aparecerá como "No Verificado" hasta que el Organizador lo verifique.');
         }
 
@@ -2603,23 +2753,35 @@
             var tr = findTournament(tSel.value);
             if (!tr) return;
             if (cSel.value === 'Inscripción Oficial de Torneo') {
-                aIn.value = tr.registrationFee || '$150 USD';
+                aIn.value = extractNumericAmount(tr.registrationFee || '150');
             } else if (cSel.value === 'Arbitraje de Jornada') {
-                aIn.value = tr.refereeFee || '$20 USD';
+                aIn.value = extractNumericAmount(tr.refereeFee || '20');
             }
         }
 
         function openNewPaymentModal() {
             var club = getActiveClubTeam();
-            pendingUploads = {};
-            var tOpts = '';
-            var firstTourney = db.tournaments.length > 0 ? db.tournaments[0] : null;
-            for (var i = 0; i < db.tournaments.length; i++) {
+            if (!club) return;
+            var enrolledTourneys = [];
+            for (var i = 0; i < (db.tournaments || []).length; i++) {
                 var trItem = db.tournaments[i];
-                tOpts += '<option value="' + trItem.id + '">' + trItem.name + ' (Insc: ' + (trItem.registrationFee || '$150 USD') + ' • Arb: ' + (trItem.refereeFee || '$20 USD') + ')</option>';
+                if ((trItem.teamIds || []).indexOf(club.id) !== -1) {
+                    enrolledTourneys.push(trItem);
+                }
+            }
+            if (enrolledTourneys.length === 0) {
+                notify('Debes inscribir primero este equipo en un torneo para poder reportar pagos.');
+                return;
             }
 
-            var defaultAmt = firstTourney ? (firstTourney.registrationFee || '$150 USD') : '$150 USD';
+            pendingUploads = {};
+            var tOpts = '';
+            for (var j = 0; j < enrolledTourneys.length; j++) {
+                var trEnr = enrolledTourneys[j];
+                tOpts += '<option value="' + trEnr.id + '">' + trEnr.name + ' (Insc: ' + (trEnr.registrationFee || '$150 USD') + ' • Arb: ' + (trEnr.refereeFee || '$20 USD') + ')</option>';
+            }
+
+            var defaultAmtNum = extractNumericAmount(enrolledTourneys[0].registrationFee || '150');
 
             var modal = document.getElementById('global-modal');
             var body = document.getElementById('global-modal-body');
@@ -2650,21 +2812,25 @@
                         '</div>' +
                         '<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">' +
                             '<div>' +
-                                '<label class="block font-bold text-slate-300 mb-1">Monto Pagado</label>' +
-                                '<input type="text" id="pay-amount" required maxlength="30" value="' + defaultAmt + '" placeholder="Ej: $150 USD" class="fallback-input font-mono font-bold">' +
+                                '<label class="block font-bold text-slate-300 mb-1">Monto Pagado (USD)</label>' +
+                                '<div class="flex items-center rounded-xl overflow-hidden border border-slate-700 bg-[#090D16]">' +
+                                    '<span class="px-2.5 py-2.5 bg-slate-800 text-emerald-400 font-mono font-black text-xs">$</span>' +
+                                    '<input type="text" inputmode="decimal" maxlength="10" id="pay-amount" required oninput="sanitizeUsdAmount(this)" value="' + defaultAmtNum + '" placeholder="150" class="w-full bg-transparent text-white px-2.5 py-2.5 font-mono font-bold text-sm border-0 focus:outline-none">' +
+                                    '<span class="px-2.5 py-2.5 bg-slate-800 text-slate-300 font-mono font-black text-[11px]">USD</span>' +
+                                '</div>' +
                             '</div>' +
                             '<div>' +
                                 '<label class="block font-bold text-slate-300 mb-1">Método de Pago</label>' +
-                                '<select id="pay-method" class="fallback-input">' +
+                                '<select id="pay-method" onchange="updatePaymentMethodRefUI(\'pay-method\', \'pay-ref-wrap\', \'pay-ref\', \'pay-ref-label\')" class="fallback-input">' +
                                     '<option value="Pago Móvil">Pago Móvil</option>' +
                                     '<option value="Zelle">Zelle</option>' +
                                     '<option value="Transferencia Bancaria">Transferencia Bancaria</option>' +
                                     '<option value="Efectivo Divisas">Efectivo Divisas</option>' +
                                 '</select>' +
                             '</div>' +
-                            '<div>' +
-                                '<label class="block font-bold text-slate-300 mb-1">N° de Referencia</label>' +
-                                '<input type="text" inputmode="numeric" maxlength="20" id="pay-ref" required oninput="sanitizeNumbersOnly(this)" placeholder="Ej: 98234100" class="fallback-input font-mono">' +
+                            '<div id="pay-ref-wrap">' +
+                                '<label id="pay-ref-label" class="block font-bold text-slate-300 mb-1">Últimos 4 dígitos de referencia <span class="text-rose-400">*</span></label>' +
+                                '<input type="text" inputmode="numeric" maxlength="4" id="pay-ref" required oninput="sanitizeNumbersOnly(this)" placeholder="Últimos 4 dígitos (Ej: 1234)" class="fallback-input font-mono">' +
                             '</div>' +
                         '</div>' +
                         '<div class="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/40 space-y-2">' +
@@ -2673,9 +2839,10 @@
                             '<div id="st-pay-doc" class="text-[11px] text-amber-300">Sube la captura del Pago Móvil, Zelle o recibo.</div>' +
                             '<img id="pr-pay-doc" style="display:none; max-height:140px; border-radius:10px; border:1px solid #10B981;" alt="Comprobante">' +
                         '</div>' +
+                        '<p id="pay-form-error" style="display:none;" class="text-xs text-rose-400 font-bold m-0 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30"></p>' +
                         '<div class="flex justify-end gap-2 pt-2">' +
                             '<button type="button" onclick="closeGlobalModal()" class="px-4 py-2.5 rounded-xl bg-slate-800 text-slate-300 font-bold border-0 cursor-pointer">Cancelar</button>' +
-                            '<button type="submit" class="btn-primary-gradient px-5 py-2.5 text-xs sm:text-sm font-black">Enviar Reporte de Pago</button>' +
+                            '<button type="submit" id="pay-submit-btn" class="btn-primary-gradient px-5 py-2.5 text-xs sm:text-sm font-black">Enviar Reporte de Pago</button>' +
                         '</div>' +
                     '</form>' +
                 '</div>';
@@ -2685,11 +2852,51 @@
         function handleCreateClubPayment(e) {
             e.preventDefault();
             var club = getActiveClubTeam();
+            if (!club) return;
             var tourneyId = document.getElementById('pay-tourney').value;
             var concept = document.getElementById('pay-concept').value;
-            var amount = document.getElementById('pay-amount').value.trim();
+            var rawAmount = document.getElementById('pay-amount').value.trim();
             var method = document.getElementById('pay-method').value;
-            var ref = document.getElementById('pay-ref').value.trim();
+            var rawRef = document.getElementById('pay-ref').value.trim();
+            var errEl = document.getElementById('pay-form-error');
+            var submitBtn = document.getElementById('pay-submit-btn');
+            if (errEl) errEl.style.display = 'none';
+
+            function showPayErr(msg) {
+                if (errEl) {
+                    errEl.textContent = msg;
+                    errEl.style.display = 'block';
+                }
+            }
+
+            var trObj = findTournament(tourneyId);
+            if (!trObj || (trObj.teamIds || []).indexOf(club.id) === -1) {
+                showPayErr('Este equipo debe estar inscrito en el torneo seleccionado para poder reportar pagos.');
+                return;
+            }
+
+            var amtNum = parseFloat(rawAmount);
+            if (!rawAmount || isNaN(amtNum) || amtNum <= 0) {
+                showPayErr('Ingresa un monto numérico válido en USD mayor a 0.');
+                return;
+            }
+            var formattedAmount = '$' + (Number.isInteger(amtNum) ? String(amtNum) : amtNum.toFixed(2)) + ' USD';
+
+            var ref = rawRef;
+            if (method.indexOf('Efectivo') !== -1) {
+                ref = 'Efectivo (Sin referencia)';
+            } else if (method === 'Pago Móvil') {
+                if (!/^\d{4}$/.test(rawRef)) {
+                    showPayErr('Para Pago Móvil debes ingresar exactamente los últimos 4 dígitos numéricos de la referencia.');
+                    return;
+                }
+            } else {
+                if (!/^\d{4,20}$/.test(rawRef)) {
+                    showPayErr('La referencia debe contener solo números (entre 4 y 20 dígitos).');
+                    return;
+                }
+            }
+
             var today = new Date().toISOString().slice(0, 10);
 
             var newPay = {
@@ -2697,7 +2904,7 @@
                 teamId: club.id,
                 tournamentId: tourneyId,
                 concept: concept,
-                amount: amount,
+                amount: formattedAmount,
                 method: method,
                 reference: ref,
                 date: today,
@@ -2705,13 +2912,187 @@
                 status: 'pending'
             };
 
+            if (typeof window.fetch === 'function' && window.location.protocol !== 'file:') {
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.textContent = 'Enviando pago...';
+                }
+                apiRequest('POST', '/api/payments', newPay, function() {
+                    closeGlobalModal();
+                    renderViewport();
+                    notify('Pago reportado exitosamente. El organizador lo verificará.');
+                }, function(errMsg) {
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Enviar Reporte de Pago';
+                    }
+                    showPayErr(errMsg || 'No se pudo registrar el pago.');
+                });
+                return;
+            }
+
             if (!db.payments) db.payments = [];
             db.payments.unshift(newPay);
             closeGlobalModal();
             saveDB();
             renderViewport();
-            apiRequest('POST', '/api/payments', newPay);
             notify('Pago reportado exitosamente. El organizador lo verificará.');
+        }
+
+        function openEditPaymentModal(paymentId) {
+            var py = null;
+            var list = db.payments || [];
+            for (var i = 0; i < list.length; i++) {
+                if (list[i].id === paymentId) { py = list[i]; break; }
+            }
+            if (!py) return;
+            var isAdmin = db.currentUser && db.currentUser.role === 'admin';
+            if (!isAdmin && py.status === 'approved') {
+                notify('Un pago ya verificado por el organizador no puede ser modificado.');
+                return;
+            }
+            pendingUploads = {};
+            var club = findTeam(py.teamId);
+            var initAmt = extractNumericAmount(py.amount || '150');
+            var initMethod = (py.method && py.method !== 'Por pagar') ? py.method : 'Pago Móvil';
+            var initRef = (py.reference && py.reference !== 'Sin comprobante' && py.reference.indexOf('Efectivo') === -1) ? py.reference : '';
+            var isEfectivo = initMethod.indexOf('Efectivo') !== -1;
+            var isPagoMovil = initMethod === 'Pago Móvil';
+
+            var modal = document.getElementById('global-modal');
+            var body = document.getElementById('global-modal-body');
+            body.innerHTML = '' +
+                '<div class="space-y-4">' +
+                    '<div class="flex items-center justify-between border-b border-slate-800 pb-3">' +
+                        '<div>' +
+                            '<span class="text-[10px] font-mono uppercase text-amber-400 font-bold">Edición de Pago • ' + (club ? club.name : 'Club') + '</span>' +
+                            '<h3 class="text-base sm:text-lg font-black text-white m-0">Editar Monto, Método o Referencia</h3>' +
+                        '</div>' +
+                        '<button onclick="closeGlobalModal()" class="px-2.5 py-1 rounded-lg bg-slate-800 text-white text-xs font-bold border-0 cursor-pointer">✕</button>' +
+                    '</div>' +
+                    '<form onsubmit="handleSaveEditedPayment(event, \'' + py.id + '\')" class="space-y-3 text-xs">' +
+                        (isAdmin ? (
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Concepto del Pago</label>' +
+                                '<input type="text" id="edt-pay-concept" required maxlength="140" value="' + (py.concept || '') + '" class="fallback-input">' +
+                            '</div>'
+                        ) : (
+                            '<div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-slate-300">Concepto: <strong class="text-white">' + py.concept + '</strong></div>'
+                        )) +
+                        '<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Monto Pagado (USD)</label>' +
+                                '<div class="flex items-center rounded-xl overflow-hidden border border-slate-700 bg-[#090D16]">' +
+                                    '<span class="px-2.5 py-2.5 bg-slate-800 text-emerald-400 font-mono font-black text-xs">$</span>' +
+                                    '<input type="text" inputmode="decimal" maxlength="10" id="edt-pay-amount" required oninput="sanitizeUsdAmount(this)" value="' + initAmt + '" class="w-full bg-transparent text-white px-2.5 py-2.5 font-mono font-bold text-sm border-0 focus:outline-none">' +
+                                    '<span class="px-2.5 py-2.5 bg-slate-800 text-slate-300 font-mono font-black text-[11px]">USD</span>' +
+                                '</div>' +
+                            '</div>' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Método de Pago</label>' +
+                                '<select id="edt-pay-method" onchange="updatePaymentMethodRefUI(\'edt-pay-method\', \'edt-pay-ref-wrap\', \'edt-pay-ref\', \'edt-pay-ref-label\')" class="fallback-input">' +
+                                    '<option value="Pago Móvil"' + (initMethod === 'Pago Móvil' ? ' selected' : '') + '>Pago Móvil</option>' +
+                                    '<option value="Zelle"' + (initMethod === 'Zelle' ? ' selected' : '') + '>Zelle</option>' +
+                                    '<option value="Transferencia Bancaria"' + (initMethod === 'Transferencia Bancaria' ? ' selected' : '') + '>Transferencia Bancaria</option>' +
+                                    '<option value="Efectivo Divisas"' + (isEfectivo ? ' selected' : '') + '>Efectivo Divisas</option>' +
+                                '</select>' +
+                            '</div>' +
+                            '<div id="edt-pay-ref-wrap" style="display:' + (isEfectivo ? 'none' : 'block') + ';">' +
+                                '<label id="edt-pay-ref-label" class="block font-bold text-slate-300 mb-1">' + (isPagoMovil ? 'Últimos 4 dígitos de referencia' : 'N° de Referencia / Recibo') + ' <span class="text-rose-400">*</span></label>' +
+                                '<input type="text" inputmode="numeric" maxlength="' + (isPagoMovil ? '4' : '20') + '" id="edt-pay-ref" ' + (isEfectivo ? '' : 'required') + ' oninput="sanitizeNumbersOnly(this)" value="' + initRef + '" placeholder="' + (isPagoMovil ? 'Ej: 1234' : 'Ej: 98234100') + '" class="fallback-input font-mono">' +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">' +
+                            '<label class="block font-bold text-cyan-300">Reemplazar Capture del Comprobante (Opcional)</label>' +
+                            '<input type="file" accept="image/*" onchange="handleDocFileSelect(this, \'editPaymentReceipt\', \'st-edt-pay-doc\', \'pr-edt-pay-doc\')" class="text-xs text-slate-200 w-full">' +
+                            '<div id="st-edt-pay-doc" class="text-[10px] text-slate-400">Opcional: sube una nueva imagen solo si deseas cambiar el capture.</div>' +
+                            '<img id="pr-edt-pay-doc" style="display:none; max-height:110px; border-radius:8px; margin-top:4px;" alt="Capture">' +
+                        '</div>' +
+                        '<p id="edt-pay-error" style="display:none;" class="text-xs text-rose-400 font-bold m-0 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30"></p>' +
+                        '<div class="flex justify-end gap-2 pt-2">' +
+                            '<button type="button" onclick="closeGlobalModal()" class="px-4 py-2.5 rounded-xl bg-slate-800 text-slate-300 font-bold border-0 cursor-pointer">Cancelar</button>' +
+                            '<button type="submit" id="edt-pay-submit-btn" class="btn-primary-gradient px-5 py-2.5 text-xs sm:text-sm font-black">Guardar Cambios del Pago</button>' +
+                        '</div>' +
+                    '</form>' +
+                '</div>';
+            modal.style.display = 'flex';
+        }
+
+        function handleSaveEditedPayment(e, paymentId) {
+            e.preventDefault();
+            var py = null;
+            for (var i = 0; i < (db.payments || []).length; i++) {
+                if (db.payments[i].id === paymentId) { py = db.payments[i]; break; }
+            }
+            if (!py) return;
+            var errEl = document.getElementById('edt-pay-error');
+            var submitBtn = document.getElementById('edt-pay-submit-btn');
+            if (errEl) errEl.style.display = 'none';
+            function showEdtPayErr(msg) {
+                if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+            }
+
+            var conceptEl = document.getElementById('edt-pay-concept');
+            var concept = conceptEl ? conceptEl.value.trim() : py.concept;
+            var rawAmount = document.getElementById('edt-pay-amount').value.trim();
+            var method = document.getElementById('edt-pay-method').value;
+            var rawRef = document.getElementById('edt-pay-ref').value.trim();
+
+            var amtNum = parseFloat(rawAmount);
+            if (!rawAmount || isNaN(amtNum) || amtNum <= 0) {
+                showEdtPayErr('Ingresa un monto numérico válido en USD mayor a 0.');
+                return;
+            }
+            var formattedAmount = '$' + (Number.isInteger(amtNum) ? String(amtNum) : amtNum.toFixed(2)) + ' USD';
+
+            var ref = rawRef;
+            if (method.indexOf('Efectivo') !== -1) {
+                ref = 'Efectivo (Sin referencia)';
+            } else if (method === 'Pago Móvil') {
+                if (!/^\d{4}$/.test(rawRef)) {
+                    showEdtPayErr('Para Pago Móvil debes ingresar exactamente los últimos 4 dígitos numéricos de la referencia.');
+                    return;
+                }
+            } else {
+                if (!/^\d{4,20}$/.test(rawRef)) {
+                    showEdtPayErr('La referencia debe contener solo números (entre 4 y 20 dígitos).');
+                    return;
+                }
+            }
+
+            var payload = {
+                concept: concept,
+                amount: formattedAmount,
+                method: method,
+                reference: ref,
+                receiptDoc: pendingUploads.editPaymentReceipt || undefined
+            };
+
+            if (typeof window.fetch === 'function' && window.location.protocol !== 'file:') {
+                if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Guardando...'; }
+                apiRequest('PUT', '/api/payments/' + paymentId, payload, function() {
+                    closeGlobalModal();
+                    renderViewport();
+                    notify('Pago actualizado correctamente.');
+                }, function(errMsg) {
+                    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Guardar Cambios del Pago'; }
+                    showEdtPayErr(errMsg || 'No se pudo actualizar el pago.');
+                });
+                return;
+            }
+
+            py.concept = concept;
+            py.amount = formattedAmount;
+            py.method = method;
+            py.reference = ref;
+            if (pendingUploads.editPaymentReceipt) {
+                py.receiptDoc = pendingUploads.editPaymentReceipt;
+                py.hasReceiptDoc = true;
+            }
+            closeGlobalModal();
+            saveDB();
+            renderViewport();
+            notify('Pago actualizado correctamente.');
         }
 
         function openPaymentReceiptModal(paymentId) {
@@ -2944,13 +3325,13 @@
                                     ? '<span style="position:absolute; bottom:-6px; right:-6px; background:' + club.color + '; color:#020617; font-size:14px; font-weight:900; padding:2px 9px; border-radius:999px; border:2px solid #020617; font-family:monospace;">#' + person.number + '</span>'
                                     : '') +
                             '</div>' +
-                            '<div class="flex-1 text-center sm:text-left space-y-1.5">' +
-                                '<span class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-bold uppercase border border-emerald-500/40">' + roleBadge + '</span>' +
-                                '<h2 class="text-xl sm:text-2xl font-black text-white m-0">' + person.name + '</h2>' +
-                                '<div class="text-xs font-bold" style="color:' + club.color + '">' + club.name + ' (' + club.shortName + ')</div>' +
+                            '<div class="flex-1 min-w-0 text-center sm:text-left space-y-1.5">' +
+                                '<span class="inline-block px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-bold uppercase border border-emerald-500/40 break-words">' + roleBadge + '</span>' +
+                                '<h2 class="' + (String(person.name || '').length > 26 ? 'text-base sm:text-lg' : 'text-xl sm:text-2xl') + ' font-black text-white m-0 leading-tight break-words" style="overflow-wrap:anywhere;">' + person.name + '</h2>' +
+                                '<div class="text-xs font-bold break-words" style="color:' + club.color + '">' + club.name + ' (' + club.shortName + ')</div>' +
                                 '<div class="grid grid-cols-2 gap-2 pt-2 text-xs">' +
-                                    '<div class="bg-slate-950/70 p-2 rounded-xl border border-white/10"><span class="text-[10px] text-slate-400 block uppercase">Cédula / ID</span><strong class="text-white font-mono">' + idText + '</strong></div>' +
-                                    '<div class="bg-slate-950/70 p-2 rounded-xl border border-white/10"><span class="text-[10px] text-slate-400 block uppercase">Nacimiento</span><strong class="text-white">' + birthText + ' (' + ageStr + ')</strong></div>' +
+                                    '<div class="bg-slate-950/70 p-2 rounded-xl border border-white/10 min-w-0"><span class="text-[10px] text-slate-400 block uppercase">Cédula / ID</span><strong class="text-white font-mono break-all">' + idText + '</strong></div>' +
+                                    '<div class="bg-slate-950/70 p-2 rounded-xl border border-white/10 min-w-0"><span class="text-[10px] text-slate-400 block uppercase">Nacimiento</span><strong class="text-white text-[11px] sm:text-xs">' + birthText + ' (' + ageStr + ')</strong></div>' +
                                 '</div>' +
                             '</div>' +
                             '<div class="shrink-0 flex flex-col items-center gap-1.5">' +
@@ -2960,13 +3341,13 @@
                         '</div>' +
 
                         (isPlayer && person.hasSpecialCondition ? (
-                            '<div class="p-2.5 rounded-xl bg-amber-500/20 border border-amber-400 text-xs text-amber-200 font-bold text-center">' +
+                            '<div class="p-2.5 rounded-xl bg-amber-500/20 border border-amber-400 text-xs text-amber-200 font-bold text-center break-words">' +
                                 'ALERTA MÉDICA EN CANCHA: ' + (person.specialConditionDetail || 'Condición Especial Registrada') +
                             '</div>'
                         ) : '') +
 
-                        '<div class="flex items-center justify-between pt-3 border-t border-emerald-500/30 text-xs">' +
-                            '<span class="font-mono text-slate-300">Ruta QR: <strong class="text-cyan-300">/verificar/' + type + '/' + person.id + '</strong></span>' +
+                        '<div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-emerald-500/30 text-xs">' +
+                            '<span class="font-mono text-slate-300 break-all">Ruta QR: <strong class="text-cyan-300">/verificar/' + type + '/' + person.id + '</strong></span>' +
                             (suspended
                                 ? '<span class="px-3 py-1 rounded-xl bg-rose-500 text-slate-950 font-black">SUSPENDIDO POR SANCIÓN</span>'
                                 : docRej
@@ -2976,8 +3357,8 @@
                     '</div>' +
 
                     '<div class="flex flex-wrap justify-between items-center gap-2">' +
-                        '<button onclick="openQrVerificationView(\'' + type + '\', \'' + person.id + '\')" class="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 text-xs font-extrabold cursor-pointer">Simular Escaneo / Abrir Página de Verificación QR</button>' +
-                        '<button onclick="window.print()" class="btn-primary-gradient px-4 py-2.5 text-xs font-black">Imprimir / Guardar Carnet en PDF</button>' +
+                        '<button onclick="openQrVerificationView(\'' + type + '\', \'' + person.id + '\')" class="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 text-xs font-extrabold cursor-pointer">' + lucideIcon('qr-code') + ' Simular Escaneo / Verificación QR</button>' +
+                        '<button onclick="window.print()" class="btn-primary-gradient px-4 py-2.5 text-xs font-black">' + lucideIcon('printer') + ' Imprimir / Guardar PDF</button>' +
                     '</div>' +
                 '</div>';
             modal.style.display = 'flex';
@@ -3845,6 +4226,309 @@
             notify('Jugador #' + dorsal + ' ' + fullName + ' inscrito con su expediente completo');
         }
 
+        function openEditPlayerModal(playerId) {
+            var p = findPlayer(playerId);
+            if (!p) return;
+            var club = findTeam(p.teamId);
+            if (!club) return;
+            pendingUploads = {};
+
+            var bounds = getCategoryAgeBounds(club.category);
+            var now = new Date();
+            var minBirthObj = new Date(now.getFullYear() - bounds.maxAge - 1, now.getMonth(), now.getDate() + 1);
+            var maxBirthObj = new Date(now.getFullYear() - bounds.minAge, now.getMonth(), now.getDate());
+            var minBirthDate = minBirthObj.getFullYear() + '-' + String(minBirthObj.getMonth() + 1).padStart(2, '0') + '-' + String(minBirthObj.getDate()).padStart(2, '0');
+            var maxBirthDate = maxBirthObj.getFullYear() + '-' + String(maxBirthObj.getMonth() + 1).padStart(2, '0') + '-' + String(maxBirthObj.getDate()).padStart(2, '0');
+            var todayIso = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+
+            var parts = String(p.name || '').trim().split(' ');
+            var initFirst = p.firstName || parts[0] || '';
+            var initLast = p.lastName || parts.slice(1).join(' ') || '';
+            var initBirth = p.birthDate || maxBirthDate;
+            var initAge = computeExactAgeYears(initBirth);
+            var initHasId = Boolean(p.idNumber) || Boolean(p.hasPlayerIdDoc) || initAge >= 18;
+            var initHasSpec = Boolean(p.hasSpecialCondition);
+
+            var modal = document.getElementById('global-modal');
+            var body = document.getElementById('global-modal-body');
+            body.innerHTML = '' +
+                '<div class="space-y-4">' +
+                    '<div class="flex items-center justify-between border-b border-slate-800 pb-3">' +
+                        '<div>' +
+                            '<span class="text-[10px] font-mono uppercase text-amber-400 font-bold">Edición Oficial • ' + club.name + ' (' + bounds.label + ')</span>' +
+                            '<h3 class="text-base sm:text-lg font-black text-white m-0">Editar Información de #' + p.number + ' ' + p.name + '</h3>' +
+                        '</div>' +
+                        '<button onclick="closeGlobalModal()" class="px-2.5 py-1 rounded-lg bg-slate-800 text-white text-xs font-bold border-0 cursor-pointer">✕</button>' +
+                    '</div>' +
+                    '<form onsubmit="handleSaveEditedPlayer(event, \'' + p.id + '\')" class="space-y-3.5 text-xs">' +
+                        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Nombres del Jugador <span class="text-rose-400">*</span></label>' +
+                                '<input type="text" id="edt-pl-first" required maxlength="60" oninput="sanitizeLettersOnly(this)" value="' + initFirst + '" class="fallback-input">' +
+                            '</div>' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Apellidos del Jugador <span class="text-rose-400">*</span></label>' +
+                                '<input type="text" id="edt-pl-last" required maxlength="60" oninput="sanitizeLettersOnly(this)" value="' + initLast + '" class="fallback-input">' +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="grid grid-cols-1 sm:grid-cols-4 gap-3">' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Fecha de Nacimiento <span class="text-rose-400">*</span></label>' +
+                                '<input type="date" id="edt-pl-birth" required min="' + minBirthDate + '" max="' + maxBirthDate + '" value="' + initBirth + '" onchange="validateEditPlayerBirthDateLive(\'' + club.id + '\')" class="fallback-input">' +
+                            '</div>' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Ingreso a Escuela <span class="text-rose-400">*</span></label>' +
+                                '<input type="date" id="edt-pl-join" required max="' + todayIso + '" value="' + (p.schoolJoinDate || todayIso) + '" class="fallback-input">' +
+                            '</div>' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Posición <span class="text-rose-400">*</span></label>' +
+                                '<select id="edt-pl-pos" class="fallback-input">' +
+                                    '<option value="POR"' + (p.pos === 'POR' ? ' selected' : '') + '>POR (Portero)</option>' +
+                                    '<option value="DEF"' + (p.pos === 'DEF' ? ' selected' : '') + '>DEF (Defensa)</option>' +
+                                    '<option value="MED"' + (p.pos === 'MED' ? ' selected' : '') + '>MED (Mediocampo)</option>' +
+                                    '<option value="DEL"' + (p.pos === 'DEL' ? ' selected' : '') + '>DEL (Delantero)</option>' +
+                                '</select>' +
+                            '</div>' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Dorsal (1-99) <span class="text-rose-400">*</span></label>' +
+                                '<input type="text" inputmode="numeric" maxlength="2" id="edt-pl-dorsal" required oninput="sanitizeNumbersOnly(this)" value="' + p.number + '" class="fallback-input font-mono font-bold">' +
+                            '</div>' +
+                        '</div>' +
+                        '<div id="edt-pl-birth-msg" class="text-[11px] text-slate-400">Categoría ' + bounds.label + ': ' + bounds.minAge + ' a ' + bounds.maxAge + ' años</div>' +
+
+                        '<div class="p-3.5 rounded-xl bg-slate-900 border border-cyan-500/30 space-y-2.5">' +
+                            '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">' +
+                                '<label class="font-bold text-cyan-300">¿Posee Cédula de Identidad?</label>' +
+                                '<select id="edt-pl-has-id" onchange="toggleEditPlayerIdCardBox()" class="fallback-input"' + (initAge >= 18 ? ' disabled' : '') + '>' +
+                                    '<option value="no"' + (!initHasId ? ' selected' : '') + '>No posee Cédula (Menor)</option>' +
+                                    '<option value="yes"' + (initHasId ? ' selected' : '') + '>Sí posee Cédula de Identidad</option>' +
+                                '</select>' +
+                            '</div>' +
+                            '<div id="edt-pl-adult-notice" style="display:' + (initAge >= 18 ? 'block' : 'none') + ';" class="text-[11px] font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1.5">Mayor de edad (18+ años): la cédula y su foto son obligatorias.</div>' +
+                            '<div id="edt-pl-id-fields" style="display:' + (initHasId ? 'block' : 'none') + ';" class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+                                '<div>' +
+                                    '<label class="block font-bold text-cyan-300 mb-1">Número de Cédula <span class="text-rose-400">*</span></label>' +
+                                    '<input type="text" inputmode="numeric" maxlength="10" id="edt-pl-id-num" oninput="sanitizeNumbersOnly(this)" value="' + (p.idNumber || '') + '" placeholder="Ej: 31450922" class="fallback-input font-mono">' +
+                                '</div>' +
+                                '<div>' +
+                                    '<label class="block font-bold text-cyan-300 mb-1">Actualizar Foto Cédula ' + (p.hasPlayerIdDoc ? '(Ya cargada - Opcional)' : '(Obligatorio *)') + '</label>' +
+                                    '<input type="file" accept="image/*" onchange="handleDocFileSelect(this, \'editPlayerIdDoc\', \'st-edt-id-doc\', \'pr-edt-id-doc\')" class="text-xs text-slate-200 w-full">' +
+                                    '<div id="st-edt-id-doc" class="text-[10px] text-slate-400 mt-0.5">' + (p.hasPlayerIdDoc ? 'Ya tiene cédula guardada; sube otra solo si deseas reemplazarla.' : 'Adjunta la imagen de la cédula.') + '</div>' +
+                                    '<img id="pr-edt-id-doc" style="display:none; max-height:80px; border-radius:8px; margin-top:4px;" alt="Cédula">' +
+                                '</div>' +
+                            '</div>' +
+                        '</div>' +
+
+                        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Cédula del Representante (Opcional)</label>' +
+                                '<input type="text" inputmode="numeric" maxlength="10" id="edt-pl-rep-id" oninput="sanitizeNumbersOnly(this)" value="' + (p.repIdNumber || '') + '" placeholder="Ej: 15890211" class="fallback-input font-mono">' +
+                            '</div>' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Actualizar Foto de Perfil (Opcional)</label>' +
+                                '<input type="file" accept="image/*" onchange="handleDocFileSelect(this, \'editPlayerPhoto\', \'st-edt-photo\', \'pr-edt-photo\')" class="text-xs text-slate-200 w-full">' +
+                                '<div id="st-edt-photo" class="text-[10px] text-slate-400">Opcional: reemplaza la foto de carnet.</div>' +
+                                '<img id="pr-edt-photo" style="display:none; max-height:70px; border-radius:999px; margin-top:4px;" alt="Foto">' +
+                            '</div>' +
+                        '</div>' +
+
+                        '<div class="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2">' +
+                            '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">' +
+                                '<label class="font-bold text-slate-200">Condición Especial</label>' +
+                                '<select id="edt-pl-has-spec" onchange="toggleEditPlayerSpecialBox()" class="fallback-input">' +
+                                    '<option value="no"' + (!initHasSpec ? ' selected' : '') + '>No, ninguna</option>' +
+                                    '<option value="yes"' + (initHasSpec ? ' selected' : '') + '>Sí tiene condición especial</option>' +
+                                '</select>' +
+                            '</div>' +
+                            '<div id="edt-pl-spec-fields" style="display:' + (initHasSpec ? 'block' : 'none') + ';" class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+                                '<div>' +
+                                    '<label class="block font-bold text-amber-300 mb-1">Detalle de Condición Especial <span class="text-rose-400">*</span></label>' +
+                                    '<input type="text" id="edt-pl-spec-detail" maxlength="160" value="' + (p.specialConditionDetail || '') + '" class="fallback-input">' +
+                                '</div>' +
+                                '<div>' +
+                                    '<label class="block font-bold text-amber-300 mb-1">Actualizar Soporte Médico ' + (p.hasSpecialDoc ? '(Ya cargado - Opcional)' : '(Obligatorio *)') + '</label>' +
+                                    '<input type="file" accept="image/*" onchange="handleDocFileSelect(this, \'editSpecialDoc\', \'st-edt-spec\', \'pr-edt-spec\')" class="text-xs text-slate-200 w-full">' +
+                                    '<div id="st-edt-spec" class="text-[10px] text-slate-400">Opcional si ya tiene soporte cargado.</div>' +
+                                    '<img id="pr-edt-spec" style="display:none; max-height:70px; border-radius:8px; margin-top:4px;" alt="Soporte">' +
+                                '</div>' +
+                            '</div>' +
+                        '</div>' +
+
+                        '<p id="edt-pl-error" style="display:none;" class="text-xs text-rose-400 font-bold m-0 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30"></p>' +
+                        '<div class="flex justify-end gap-2 pt-2">' +
+                            '<button type="button" onclick="closeGlobalModal()" class="px-4 py-2.5 rounded-xl bg-slate-800 text-slate-300 font-bold border-0 cursor-pointer">Cancelar</button>' +
+                            '<button type="submit" id="edt-pl-submit-btn" class="btn-primary-gradient px-5 py-2.5 text-xs sm:text-sm font-black">Guardar Cambios del Jugador</button>' +
+                        '</div>' +
+                    '</form>' +
+                '</div>';
+            modal.style.display = 'flex';
+        }
+
+        function validateEditPlayerBirthDateLive(teamId) {
+            var club = findTeam(teamId);
+            var bounds = getCategoryAgeBounds(club ? club.category : '');
+            var inputEl = document.getElementById('edt-pl-birth');
+            var msgEl = document.getElementById('edt-pl-birth-msg');
+            if (!inputEl || !msgEl) return;
+            var age = computeExactAgeYears(inputEl.value);
+            if (age < bounds.minAge || age > bounds.maxAge) {
+                msgEl.innerHTML = '<span class="text-rose-400 font-bold">Edad fuera de rango para ' + bounds.label + ': ' + (age < 0 ? 0 : age) + ' años (' + bounds.minAge + ' a ' + bounds.maxAge + ' años).</span>';
+            } else {
+                msgEl.innerHTML = '<span class="text-emerald-400 font-bold">Edad válida para ' + bounds.label + ': ' + age + ' años.</span>';
+            }
+            var sel = document.getElementById('edt-pl-has-id');
+            var notice = document.getElementById('edt-pl-adult-notice');
+            if (sel) {
+                if (age >= 18) {
+                    sel.value = 'yes';
+                    sel.disabled = true;
+                    if (notice) notice.style.display = 'block';
+                } else {
+                    sel.disabled = false;
+                    if (notice) notice.style.display = 'none';
+                }
+                toggleEditPlayerIdCardBox();
+            }
+        }
+
+        function toggleEditPlayerIdCardBox() {
+            var sel = document.getElementById('edt-pl-has-id');
+            var box = document.getElementById('edt-pl-id-fields');
+            if (sel && box) box.style.display = (sel.value === 'yes') ? 'block' : 'none';
+        }
+
+        function toggleEditPlayerSpecialBox() {
+            var sel = document.getElementById('edt-pl-has-spec');
+            var box = document.getElementById('edt-pl-spec-fields');
+            if (sel && box) box.style.display = (sel.value === 'yes') ? 'block' : 'none';
+        }
+
+        function handleSaveEditedPlayer(e, playerId) {
+            e.preventDefault();
+            var p = findPlayer(playerId);
+            if (!p) return;
+            var club = findTeam(p.teamId);
+            if (!club) return;
+            var bounds = getCategoryAgeBounds(club.category);
+            var errEl = document.getElementById('edt-pl-error');
+            var submitBtn = document.getElementById('edt-pl-submit-btn');
+            if (errEl) errEl.style.display = 'none';
+
+            function showEdtErr(msg) {
+                if (errEl) {
+                    errEl.textContent = msg;
+                    errEl.style.display = 'block';
+                }
+            }
+
+            var firstName = document.getElementById('edt-pl-first').value.trim();
+            var lastName = document.getElementById('edt-pl-last').value.trim();
+            var birthDate = document.getElementById('edt-pl-birth').value;
+            var schoolJoinDate = document.getElementById('edt-pl-join').value;
+            var pos = document.getElementById('edt-pl-pos').value;
+            var dorsalStr = document.getElementById('edt-pl-dorsal').value.trim();
+            var dorsal = parseInt(dorsalStr, 10);
+            var ageYears = computeExactAgeYears(birthDate);
+            var hasIdCard = (document.getElementById('edt-pl-has-id').value === 'yes') || (ageYears >= 18);
+            var idNumber = hasIdCard ? document.getElementById('edt-pl-id-num').value.trim() : '';
+            var repIdNumber = document.getElementById('edt-pl-rep-id').value.trim();
+            var hasSpecial = (document.getElementById('edt-pl-has-spec').value === 'yes');
+            var specialDetail = document.getElementById('edt-pl-spec-detail').value.trim();
+
+            if (!isValidLettersOnly(firstName) || !isValidLettersOnly(lastName)) {
+                showEdtErr('Los nombres y apellidos del jugador solo pueden contener letras.');
+                return;
+            }
+            if (!isValidNumbersOnly(dorsalStr) || !dorsal || dorsal < 1 || dorsal > 99) {
+                showEdtErr('El dorsal debe ser un número válido entre 1 y 99.');
+                return;
+            }
+            if (ageYears < bounds.minAge || ageYears > bounds.maxAge) {
+                showEdtErr('Fecha de nacimiento inválida (' + ageYears + ' años): para ' + bounds.label + ' debe estar entre ' + bounds.minAge + ' y ' + bounds.maxAge + ' años.');
+                return;
+            }
+            if (schoolJoinDate && birthDate && schoolJoinDate < birthDate) {
+                showEdtErr('La fecha de ingreso no puede ser anterior a la fecha de nacimiento.');
+                return;
+            }
+            var dupPlayer = findPlayerByDorsal(club.id, dorsal);
+            if (dupPlayer && dupPlayer.id !== p.id) {
+                showEdtErr('El dorsal #' + dorsal + ' ya está ocupado en este equipo por ' + dupPlayer.name + '.');
+                return;
+            }
+            if (hasIdCard && (!idNumber || !isValidNumbersOnly(idNumber) || idNumber.length < 5 || idNumber.length > 10)) {
+                showEdtErr('Debes ingresar un número de cédula válido (5 a 10 dígitos numéricos).');
+                return;
+            }
+            if (ageYears >= 18 && !p.hasPlayerIdDoc && !pendingUploads.editPlayerIdDoc) {
+                showEdtErr('Jugador mayor de edad (18+ años): es obligatorio adjuntar la foto de su cédula.');
+                return;
+            }
+            if (repIdNumber && (!isValidNumbersOnly(repIdNumber) || repIdNumber.length < 5 || repIdNumber.length > 10)) {
+                showEdtErr('La cédula del representante debe contener solo números (5 a 10 dígitos).');
+                return;
+            }
+            if (hasSpecial && (!specialDetail || (!p.hasSpecialDoc && !pendingUploads.editSpecialDoc))) {
+                showEdtErr('Debes especificar la condición especial y adjuntar su documento de soporte.');
+                return;
+            }
+
+            var payload = {
+                firstName: firstName,
+                lastName: lastName,
+                birthDate: birthDate,
+                schoolJoinDate: schoolJoinDate,
+                pos: pos,
+                number: dorsal,
+                hasIdCard: hasIdCard,
+                idNumber: idNumber,
+                repIdNumber: repIdNumber,
+                hasSpecialCondition: hasSpecial,
+                specialConditionDetail: hasSpecial ? specialDetail : '',
+                photoUrl: pendingUploads.editPlayerPhoto || undefined,
+                playerIdDoc: pendingUploads.editPlayerIdDoc || undefined,
+                specialConditionDoc: pendingUploads.editSpecialDoc || undefined
+            };
+
+            if (typeof window.fetch === 'function' && window.location.protocol !== 'file:') {
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.textContent = 'Guardando cambios...';
+                }
+                apiRequest('PUT', '/api/players/' + p.id, payload, function() {
+                    closeGlobalModal();
+                    renderViewport();
+                    notify('Información de #' + dorsal + ' ' + firstName + ' ' + lastName + ' actualizada.');
+                }, function(errMsg) {
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Guardar Cambios del Jugador';
+                    }
+                    showEdtErr(errMsg || 'No se pudieron guardar los cambios.');
+                });
+                return;
+            }
+
+            p.firstName = firstName;
+            p.lastName = lastName;
+            p.name = (firstName + ' ' + lastName).trim();
+            p.birthDate = birthDate;
+            p.schoolJoinDate = schoolJoinDate;
+            p.pos = pos;
+            p.number = dorsal;
+            p.idNumber = idNumber;
+            p.repIdNumber = repIdNumber;
+            p.hasSpecialCondition = hasSpecial;
+            p.specialConditionDetail = hasSpecial ? specialDetail : '';
+            if (pendingUploads.editPlayerPhoto) p.photoUrl = pendingUploads.editPlayerPhoto;
+            if (pendingUploads.editPlayerIdDoc) { p.playerIdDoc = pendingUploads.editPlayerIdDoc; p.hasPlayerIdDoc = true; }
+            if (pendingUploads.editSpecialDoc) { p.specialConditionDoc = pendingUploads.editSpecialDoc; p.hasSpecialDoc = true; }
+            closeGlobalModal();
+            saveDB();
+            renderViewport();
+            notify('Información de #' + dorsal + ' ' + p.name + ' actualizada.');
+        }
+
         function openPlayerDossierModal(playerId) {
             var p = findPlayer(playerId);
             if (!p) return;
@@ -4010,8 +4694,18 @@
                                 '<input type="date" id="stf-birth" required min="' + minStaffBirth + '" max="' + maxStaffBirth + '" class="fallback-input">' +
                             '</div>' +
                             '<div>' +
-                                '<label class="block font-bold text-slate-300 mb-1">Teléfono</label>' +
-                                '<input type="text" inputmode="tel" maxlength="15" id="stf-phone" required oninput="sanitizeNumbersOnly(this)" placeholder="Ej: 04120000000" class="fallback-input font-mono">' +
+                                '<label class="block font-bold text-slate-300 mb-1">Teléfono (11 dígitos)</label>' +
+                                '<div class="flex gap-1.5">' +
+                                    '<select id="stf-phone-prefix" class="fallback-input font-mono font-bold" style="width:94px; shrink:0; padding-left:8px; padding-right:6px;">' +
+                                        '<option value="0412">0412</option>' +
+                                        '<option value="0422">0422</option>' +
+                                        '<option value="0414">0414</option>' +
+                                        '<option value="0424">0424</option>' +
+                                        '<option value="0416">0416</option>' +
+                                        '<option value="0426">0426</option>' +
+                                    '</select>' +
+                                    '<input type="text" inputmode="numeric" maxlength="7" id="stf-phone-num" required oninput="sanitizeNumbersOnly(this)" placeholder="1234567" class="fallback-input font-mono">' +
+                                '</div>' +
                             '</div>' +
                             '<div>' +
                                 '<label class="block font-bold text-slate-300 mb-1">Fecha de Ingreso</label>' +
@@ -4071,7 +4765,9 @@
             var roleTitle = document.getElementById('stf-role').value;
             var idNumber = document.getElementById('stf-id-num').value.trim();
             var birthDate = document.getElementById('stf-birth').value;
-            var phone = document.getElementById('stf-phone').value.trim();
+            var phonePrefix = document.getElementById('stf-phone-prefix').value;
+            var phoneNum = document.getElementById('stf-phone-num').value.trim();
+            var phone = phonePrefix + phoneNum;
             var joinDate = document.getElementById('stf-join').value;
 
             var staffAge = computeExactAgeYears(birthDate);
@@ -4091,8 +4787,8 @@
                 showStfErr('La cédula debe contener solo números (entre 5 y 10 dígitos).');
                 return;
             }
-            if (!isValidNumbersOnly(phone) || phone.length < 7 || phone.length > 15) {
-                showStfErr('El teléfono debe contener solo números (entre 7 y 15 dígitos).');
+            if (!/^(0412|0422|0414|0424|0416|0426)\d{7}$/.test(phone)) {
+                showStfErr('El teléfono debe tener operadora válida (0412, 0422, 0414, 0424, 0416, 0426) y exactamente 7 dígitos adicionales (11 en total).');
                 return;
             }
 
@@ -4128,6 +4824,198 @@
             saveDB();
             renderViewport();
             notify(newStaff.name + ' (' + roleTitle + ') acreditado en el cuerpo técnico');
+        }
+
+        function openEditStaffModal(staffId) {
+            var st = null;
+            if (db.staff) {
+                for (var i = 0; i < db.staff.length; i++) {
+                    if (db.staff[i].id === staffId) { st = db.staff[i]; break; }
+                }
+            }
+            if (!st) return;
+            var club = findTeam(st.teamId) || { name: 'Club' };
+            pendingUploads = {};
+            var now = new Date();
+            var todayIso = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+            var minStaffBirth = (now.getFullYear() - 85) + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+            var maxStaffBirth = (now.getFullYear() - 18) + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+
+            var parts = String(st.name || '').trim().split(' ');
+            var initFirst = st.firstName || parts[0] || '';
+            var initLast = st.lastName || parts.slice(1).join(' ') || '';
+            var cleanPhoneStr = String(st.phone || '').replace(/\D/g, '');
+            var initPrefix = cleanPhoneStr.length === 11 ? cleanPhoneStr.slice(0, 4) : '0412';
+            var initNum = cleanPhoneStr.length === 11 ? cleanPhoneStr.slice(4) : cleanPhoneStr.slice(-7);
+
+            var roleOpts = ['Director Técnico', 'Asistente Técnico', 'Preparador Físico', 'Entrenador de Porteros', 'Fisioterapeuta / Médico', 'Delegado de Campo'];
+            var roleSelectHtml = '';
+            for (var rIdx = 0; rIdx < roleOpts.length; rIdx++) {
+                var rVal = roleOpts[rIdx];
+                roleSelectHtml += '<option value="' + rVal + '"' + (st.roleTitle === rVal ? ' selected' : '') + '>' + rVal + '</option>';
+            }
+            var prefixes = ['0412', '0422', '0414', '0424', '0416', '0426'];
+            var prefHtml = '';
+            for (var pIdx = 0; pIdx < prefixes.length; pIdx++) {
+                prefHtml += '<option value="' + prefixes[pIdx] + '"' + (initPrefix === prefixes[pIdx] ? ' selected' : '') + '>' + prefixes[pIdx] + '</option>';
+            }
+
+            var modal = document.getElementById('global-modal');
+            var body = document.getElementById('global-modal-body');
+            body.innerHTML = '' +
+                '<div class="space-y-4">' +
+                    '<div class="flex items-center justify-between border-b border-slate-800 pb-3">' +
+                        '<div>' +
+                            '<span class="text-[10px] font-mono uppercase text-amber-400 font-bold">Edición Oficial • ' + club.name + '</span>' +
+                            '<h3 class="text-base sm:text-lg font-black text-white m-0">Editar Integrante del Cuerpo Técnico</h3>' +
+                        '</div>' +
+                        '<button onclick="closeGlobalModal()" class="px-2.5 py-1 rounded-lg bg-slate-800 text-white text-xs font-bold border-0 cursor-pointer">✕</button>' +
+                    '</div>' +
+                    '<form onsubmit="handleSaveEditedStaff(event, \'' + st.id + '\')" class="space-y-3.5 text-xs">' +
+                        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Nombres <span class="text-rose-400">*</span></label>' +
+                                '<input type="text" id="edt-stf-first" required maxlength="60" oninput="sanitizeLettersOnly(this)" value="' + initFirst + '" class="fallback-input">' +
+                            '</div>' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Apellidos <span class="text-rose-400">*</span></label>' +
+                                '<input type="text" id="edt-stf-last" required maxlength="60" oninput="sanitizeLettersOnly(this)" value="' + initLast + '" class="fallback-input">' +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Cargo en el Cuerpo Técnico <span class="text-rose-400">*</span></label>' +
+                                '<select id="edt-stf-role" class="fallback-input">' + roleSelectHtml + '</select>' +
+                            '</div>' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Cédula de Identidad <span class="text-rose-400">*</span></label>' +
+                                '<input type="text" inputmode="numeric" maxlength="10" id="edt-stf-id" required oninput="sanitizeNumbersOnly(this)" value="' + (st.idNumber || '') + '" class="fallback-input font-mono">' +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Fecha de Nacimiento</label>' +
+                                '<input type="date" id="edt-stf-birth" required min="' + minStaffBirth + '" max="' + maxStaffBirth + '" value="' + (st.birthDate || maxStaffBirth) + '" class="fallback-input">' +
+                            '</div>' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Teléfono (11 dígitos)</label>' +
+                                '<div class="flex gap-1.5">' +
+                                    '<select id="edt-stf-prefix" class="fallback-input font-mono font-bold" style="width:94px; shrink:0; padding-left:8px; padding-right:6px;">' + prefHtml + '</select>' +
+                                    '<input type="text" inputmode="numeric" maxlength="7" id="edt-stf-phone" required oninput="sanitizeNumbersOnly(this)" value="' + initNum + '" placeholder="1234567" class="fallback-input font-mono">' +
+                                '</div>' +
+                            '</div>' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Fecha de Ingreso</label>' +
+                                '<input type="date" id="edt-stf-join" required max="' + todayIso + '" value="' + (st.joinDate || todayIso) + '" class="fallback-input">' +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
+                            '<div class="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">' +
+                                '<label class="block font-bold text-emerald-300">Actualizar Cédula (Opcional)</label>' +
+                                '<input type="file" accept="image/*" onchange="handleDocFileSelect(this, \'editStaffIdDoc\', \'st-edt-stf-id\', \'pr-edt-stf-id\')" class="text-xs text-slate-200 w-full">' +
+                                '<div id="st-edt-stf-id" class="text-[10px] text-slate-400">Opcional si ya tiene cédula cargada.</div>' +
+                                '<img id="pr-edt-stf-id" style="display:none; max-height:80px; border-radius:8px;" alt="Cédula">' +
+                            '</div>' +
+                            '<div class="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">' +
+                                '<label class="block font-bold text-cyan-300">Actualizar Credencial / Aval (Opcional)</label>' +
+                                '<input type="file" accept="image/*" onchange="handleDocFileSelect(this, \'editStaffLicDoc\', \'st-edt-stf-lic\', \'pr-edt-stf-lic\')" class="text-xs text-slate-200 w-full">' +
+                                '<div id="st-edt-stf-lic" class="text-[10px] text-slate-400">Opcional si ya tiene credencial cargada.</div>' +
+                                '<img id="pr-edt-stf-lic" style="display:none; max-height:80px; border-radius:8px;" alt="Credencial">' +
+                            '</div>' +
+                        '</div>' +
+                        '<p id="edt-stf-error" style="display:none;" class="text-xs text-rose-400 font-bold m-0 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30"></p>' +
+                        '<div class="flex justify-end gap-2 pt-2">' +
+                            '<button type="button" onclick="closeGlobalModal()" class="px-4 py-2.5 rounded-xl bg-slate-800 text-slate-300 font-bold border-0 cursor-pointer">Cancelar</button>' +
+                            '<button type="submit" id="edt-stf-submit-btn" class="btn-primary-gradient px-5 py-2.5 text-xs sm:text-sm font-black">Guardar Cambios</button>' +
+                        '</div>' +
+                    '</form>' +
+                '</div>';
+            modal.style.display = 'flex';
+        }
+
+        function handleSaveEditedStaff(e, staffId) {
+            e.preventDefault();
+            var st = null;
+            for (var i = 0; i < (db.staff || []).length; i++) {
+                if (db.staff[i].id === staffId) { st = db.staff[i]; break; }
+            }
+            if (!st) return;
+            var errEl = document.getElementById('edt-stf-error');
+            var submitBtn = document.getElementById('edt-stf-submit-btn');
+            if (errEl) errEl.style.display = 'none';
+            function showEdtStfErr(msg) {
+                if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+            }
+
+            var firstName = document.getElementById('edt-stf-first').value.trim();
+            var lastName = document.getElementById('edt-stf-last').value.trim();
+            var roleTitle = document.getElementById('edt-stf-role').value;
+            var idNumber = document.getElementById('edt-stf-id').value.trim();
+            var birthDate = document.getElementById('edt-stf-birth').value;
+            var phone = document.getElementById('edt-stf-prefix').value + document.getElementById('edt-stf-phone').value.trim();
+            var joinDate = document.getElementById('edt-stf-join').value;
+
+            var staffAge = computeExactAgeYears(birthDate);
+            if (staffAge < 18 || staffAge > 85) {
+                showEdtStfErr('Fecha de nacimiento inválida: debe ser mayor de edad (18 a 85 años).');
+                return;
+            }
+            if (joinDate && birthDate && joinDate < birthDate) {
+                showEdtStfErr('La fecha de ingreso no puede ser anterior a la fecha de nacimiento.');
+                return;
+            }
+            if (!isValidLettersOnly(firstName) || !isValidLettersOnly(lastName)) {
+                showEdtStfErr('Los nombres y apellidos solo pueden contener letras.');
+                return;
+            }
+            if (!isValidNumbersOnly(idNumber) || idNumber.length < 5 || idNumber.length > 10) {
+                showEdtStfErr('La cédula debe contener solo números (5 a 10 dígitos).');
+                return;
+            }
+            if (!/^(0412|0422|0414|0424|0416|0426)\d{7}$/.test(phone)) {
+                showEdtStfErr('El teléfono debe tener operadora válida y 7 dígitos adicionales (11 en total).');
+                return;
+            }
+
+            var payload = {
+                firstName: firstName,
+                lastName: lastName,
+                roleTitle: roleTitle,
+                idNumber: idNumber,
+                birthDate: birthDate,
+                phone: phone,
+                joinDate: joinDate,
+                idDoc: pendingUploads.editStaffIdDoc || undefined,
+                licenseDoc: pendingUploads.editStaffLicDoc || undefined
+            };
+
+            if (typeof window.fetch === 'function' && window.location.protocol !== 'file:') {
+                if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Guardando...'; }
+                apiRequest('PUT', '/api/staff/' + staffId, payload, function() {
+                    closeGlobalModal();
+                    renderViewport();
+                    notify('Integrante del cuerpo técnico actualizado.');
+                }, function(errMsg) {
+                    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Guardar Cambios'; }
+                    showEdtStfErr(errMsg || 'No se pudieron guardar los cambios.');
+                });
+                return;
+            }
+
+            st.firstName = firstName;
+            st.lastName = lastName;
+            st.name = (firstName + ' ' + lastName).trim();
+            st.roleTitle = roleTitle;
+            st.idNumber = idNumber;
+            st.birthDate = birthDate;
+            st.phone = phone;
+            st.joinDate = joinDate;
+            if (pendingUploads.editStaffIdDoc) st.idDoc = pendingUploads.editStaffIdDoc;
+            if (pendingUploads.editStaffLicDoc) st.licenseDoc = pendingUploads.editStaffLicDoc;
+            closeGlobalModal();
+            saveDB();
+            renderViewport();
+            notify('Integrante del cuerpo técnico actualizado.');
         }
 
         function openStaffDossierModal(staffId) {
@@ -5278,6 +6166,7 @@
                     '<div class="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">' +
                         '<div class="flex flex-wrap gap-1.5">' +
                             '<button onclick="activeTourneyId=\'' + t.id + '\'; adminSection=\'calendar\'; renderViewport();" class="px-3 py-2 rounded-xl bg-slate-900 text-cyan-300 border border-cyan-500/40 text-xs font-bold cursor-pointer">Ver Calendario (' + tMatchCount + ')</button>' +
+                            '<button onclick="openEditTourneyModal(\'' + t.id + '\')" class="px-3 py-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold cursor-pointer">' + lucideIcon('pencil') + ' Editar</button>' +
                             '<button onclick="generateTourneyPlayoffs(\'' + t.id + '\')" class="px-3 py-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-extrabold cursor-pointer">Generar Semifinales (Top 4)</button>' +
                             '<button onclick="handleAdminDeleteTourney(\'' + t.id + '\')" class="px-3 py-2 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-bold cursor-pointer">Eliminar</button>' +
                         '</div>' +
@@ -5388,13 +6277,13 @@
                             '</div>' +
                         '</div>' +
                         '<div class="mobile-nav-scroll pt-2 border-t border-slate-800/80 sm:border-0 sm:pt-0">' +
-                            '<button onclick="openAdminSecurityModal()" class="px-3 py-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-extrabold cursor-pointer">Árbitros</button>' +
-                            '<button onclick="adminSection=\'tournaments\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (adminSection === 'tournaments' ? 'bg-purple-500 text-slate-950 border-purple-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">Torneos</button>' +
-                            '<button onclick="adminSection=\'audit\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (adminSection === 'audit' ? 'bg-purple-500 text-slate-950 border-purple-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">Clubes (' + rootClubCount + ')</button>' +
-                            '<button onclick="adminSection=\'payments\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (adminSection === 'payments' ? 'bg-purple-500 text-slate-950 border-purple-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">Finanzas</button>' +
-                            '<button onclick="adminSection=\'calendar\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (adminSection === 'calendar' ? 'bg-purple-500 text-slate-950 border-purple-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">Calendario</button>' +
-                            '<button onclick="adminSection=\'standings\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (adminSection === 'standings' ? 'bg-purple-500 text-slate-950 border-purple-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">Posiciones</button>' +
-                            '<button onclick="logoutSession()" class="px-3.5 py-2 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-extrabold cursor-pointer">Salir</button>' +
+                            '<button onclick="openAdminSecurityModal()" class="px-3 py-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-extrabold cursor-pointer">' + lucideIcon('shield-check') + ' Árbitros</button>' +
+                            '<button onclick="adminSection=\'tournaments\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (adminSection === 'tournaments' ? 'bg-purple-500 text-slate-950 border-purple-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">' + lucideIcon('trophy') + ' Torneos</button>' +
+                            '<button onclick="adminSection=\'audit\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (adminSection === 'audit' ? 'bg-purple-500 text-slate-950 border-purple-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">' + lucideIcon('shield') + ' Clubes (' + rootClubCount + ')</button>' +
+                            '<button onclick="adminSection=\'payments\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (adminSection === 'payments' ? 'bg-purple-500 text-slate-950 border-purple-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">' + lucideIcon('wallet') + ' Finanzas</button>' +
+                            '<button onclick="adminSection=\'calendar\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (adminSection === 'calendar' ? 'bg-purple-500 text-slate-950 border-purple-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">' + lucideIcon('calendar') + ' Calendario</button>' +
+                            '<button onclick="adminSection=\'standings\'; renderViewport();" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ' + (adminSection === 'standings' ? 'bg-purple-500 text-slate-950 border-purple-400' : 'bg-slate-900 text-slate-300 border-slate-800') + '">' + lucideIcon('bar-chart-2') + ' Posiciones</button>' +
+                            '<button onclick="logoutSession()" class="px-3.5 py-2 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-extrabold cursor-pointer">' + lucideIcon('log-out') + ' Salir</button>' +
                         '</div>' +
                     '</header>' +
                     bodyHtml +
@@ -5512,15 +6401,18 @@
                             ? '<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold text-[10px]">Observado</span>'
                             : '<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold text-[10px]">Validado</span>') +
                     '</td>' +
-                    '<td class="py-2.5 text-right pr-2 space-x-1">' +
-                        '<button onclick="openPlayerDossierModal(\'' + p.id + '\')" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-[11px] font-bold cursor-pointer">Revisar Docs</button>' +
-                        '<button onclick="toggleAdminPlayerDocStatus(\'' + p.id + '\')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200 border border-slate-700 text-[11px] font-bold cursor-pointer">' +
-                            (isRejected ? 'Aprobar' : 'Observar') +
-                        '</button>' +
-                        (isPlayerSuspended(p)
-                            ? '<button onclick="handleAdminClearSuspension(\'' + p.id + '\')" class="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 text-[11px] font-black border-0 cursor-pointer">Levantar Sanción</button>'
-                            : '') +
-                        '<button onclick="handleDeletePlayer(\'' + p.id + '\')" class="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 text-[11px] font-bold cursor-pointer" title="Dar de baja">Eliminar</button>' +
+                    '<td class="py-2.5 text-right pr-2">' +
+                        '<div class="mobile-action-group">' +
+                            '<button onclick="openPlayerDossierModal(\'' + p.id + '\')" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-[11px] font-bold cursor-pointer">' + lucideIcon('file-text') + ' Revisar Docs</button>' +
+                            '<button onclick="openEditPlayerModal(\'' + p.id + '\')" class="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[11px] font-bold cursor-pointer">' + lucideIcon('pencil') + ' Editar</button>' +
+                            '<button onclick="toggleAdminPlayerDocStatus(\'' + p.id + '\')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200 border border-slate-700 text-[11px] font-bold cursor-pointer">' +
+                                (isRejected ? 'Aprobar' : 'Observar') +
+                            '</button>' +
+                            (isPlayerSuspended(p)
+                                ? '<button onclick="handleAdminClearSuspension(\'' + p.id + '\')" class="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 text-[11px] font-black border-0 cursor-pointer">Levantar Sanción</button>'
+                                : '') +
+                            '<button onclick="handleDeletePlayer(\'' + p.id + '\')" class="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 text-[11px] font-bold cursor-pointer" title="Dar de baja">' + lucideIcon('trash-2') + ' Eliminar</button>' +
+                        '</div>' +
                     '</td>' +
                 '</tr>';
             }
@@ -5537,7 +6429,10 @@
                             '<strong class="text-white">' + (st.name || (st.firstName + ' ' + st.lastName)) + '</strong>' +
                             '<span class="text-slate-400 ml-2">C.I: ' + st.idNumber + ' • Tel: ' + (st.phone || '—') + '</span>' +
                         '</div>' +
-                        '<button onclick="openStaffDossierModal(\'' + st.id + '\')" class="px-3 py-1.5 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-xs font-bold cursor-pointer">Ver Cédula y Credencial</button>' +
+                        '<div class="mobile-action-group">' +
+                            '<button onclick="openStaffDossierModal(\'' + st.id + '\')" class="px-3 py-1.5 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-xs font-bold cursor-pointer">' + lucideIcon('file-text') + ' Docs</button>' +
+                            '<button onclick="openEditStaffModal(\'' + st.id + '\')" class="px-3 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold cursor-pointer">' + lucideIcon('pencil') + ' Editar</button>' +
+                        '</div>' +
                     '</div>';
                 }
             }
@@ -5785,6 +6680,112 @@
                     });
                 }
             );
+        }
+
+        function openEditTourneyModal(tourneyId) {
+            var t = findTournament(tourneyId);
+            if (!t) return;
+            var cats = ['Sub-6', 'Sub-8', 'Sub-10', 'Sub-11', 'Sub-12', 'Sub-13', 'Sub-14', 'Sub-15', 'Sub-17', 'Sub-20', 'Categoría Libre', 'Femenino Libre'];
+            var catOpts = '';
+            for (var c = 0; c < cats.length; c++) {
+                catOpts += '<option value="' + cats[c] + '"' + ((t.category || 'Categoría Libre') === cats[c] ? ' selected' : '') + '>' + cats[c] + '</option>';
+            }
+            var modal = document.getElementById('global-modal');
+            var body = document.getElementById('global-modal-body');
+            body.innerHTML = '' +
+                '<div class="space-y-4">' +
+                    '<div class="flex items-center justify-between border-b border-slate-800 pb-3">' +
+                        '<div>' +
+                            '<span class="text-[10px] font-mono uppercase text-purple-400 font-bold">Administración Oficial • Liga F7 Caracas</span>' +
+                            '<h3 class="text-base sm:text-lg font-black text-white m-0">Editar Torneo Oficial</h3>' +
+                        '</div>' +
+                        '<button onclick="closeGlobalModal()" class="px-2.5 py-1 rounded-lg bg-slate-800 text-white text-xs font-bold border-0 cursor-pointer">✕</button>' +
+                    '</div>' +
+                    '<form onsubmit="handleSaveEditedTourney(event, \'' + t.id + '\')" class="space-y-3 text-xs">' +
+                        '<div>' +
+                            '<label class="block font-bold text-slate-300 mb-1">Nombre del Torneo</label>' +
+                            '<input type="text" id="edt-t-name" required maxlength="100" value="' + (t.name || '') + '" class="fallback-input">' +
+                        '</div>' +
+                        '<div class="grid grid-cols-2 gap-2.5">' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Modalidad de Cancha</label>' +
+                                '<select id="edt-t-size" class="fallback-input">' +
+                                    '<option value="5v5"' + (t.pitchSize === '5v5' ? ' selected' : '') + '>Fútbol 5 / Sala (5v5)</option>' +
+                                    '<option value="7v7"' + (t.pitchSize === '7v7' ? ' selected' : '') + '>Fútbol 7 (7v7)</option>' +
+                                    '<option value="11v11"' + (t.pitchSize === '11v11' ? ' selected' : '') + '>Fútbol 11 Campo (11v11)</option>' +
+                                '</select>' +
+                            '</div>' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Categoría por Edad</label>' +
+                                '<select id="edt-t-cat" class="fallback-input">' + catOpts + '</select>' +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="grid grid-cols-3 gap-2.5">' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Cupo Máximo</label>' +
+                                '<select id="edt-t-max" class="fallback-input">' +
+                                    '<option value="4"' + (Number(t.maxTeams) === 4 ? ' selected' : '') + '>4 Equipos</option>' +
+                                    '<option value="8"' + (Number(t.maxTeams) === 8 ? ' selected' : '') + '>8 Equipos</option>' +
+                                    '<option value="12"' + (Number(t.maxTeams) === 12 ? ' selected' : '') + '>12 Equipos</option>' +
+                                    '<option value="16"' + (Number(t.maxTeams) === 16 ? ' selected' : '') + '>16 Equipos</option>' +
+                                '</select>' +
+                            '</div>' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Fecha de Inicio</label>' +
+                                '<input type="date" id="edt-t-date" required value="' + (t.startDate || '') + '" class="fallback-input">' +
+                            '</div>' +
+                            '<div>' +
+                                '<label class="block font-bold text-slate-300 mb-1">Premio Oficial</label>' +
+                                '<input type="text" id="edt-t-prize" required maxlength="40" value="' + (t.prize || '') + '" class="fallback-input">' +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="grid grid-cols-2 gap-2.5">' +
+                            '<div>' +
+                                '<label class="block font-bold text-emerald-300 mb-1">Costo de Inscripción</label>' +
+                                '<input type="text" id="edt-t-reg-fee" required maxlength="40" value="' + (t.registrationFee || '$150 USD') + '" class="fallback-input">' +
+                            '</div>' +
+                            '<div>' +
+                                '<label class="block font-bold text-cyan-300 mb-1">Pago de Arbitraje (por partido)</label>' +
+                                '<input type="text" id="edt-t-ref-fee" required maxlength="40" value="' + (t.refereeFee || '$20 USD') + '" class="fallback-input">' +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="flex justify-end gap-2 pt-2">' +
+                            '<button type="button" onclick="closeGlobalModal()" class="px-4 py-2.5 rounded-xl bg-slate-800 text-slate-300 font-bold border-0 cursor-pointer">Cancelar</button>' +
+                            '<button type="submit" class="btn-primary-gradient px-5 py-2.5 text-xs sm:text-sm font-black">Guardar Cambios del Torneo</button>' +
+                        '</div>' +
+                    '</form>' +
+                '</div>';
+            modal.style.display = 'flex';
+        }
+
+        function handleSaveEditedTourney(e, tourneyId) {
+            e.preventDefault();
+            var t = findTournament(tourneyId);
+            if (!t) return;
+            var payload = {
+                name: document.getElementById('edt-t-name').value.trim(),
+                pitchSize: document.getElementById('edt-t-size').value,
+                category: document.getElementById('edt-t-cat').value,
+                maxTeams: parseInt(document.getElementById('edt-t-max').value, 10),
+                startDate: document.getElementById('edt-t-date').value,
+                prize: document.getElementById('edt-t-prize').value.trim(),
+                registrationFee: document.getElementById('edt-t-reg-fee').value.trim(),
+                refereeFee: document.getElementById('edt-t-ref-fee').value.trim()
+            };
+            t.name = payload.name;
+            t.pitchSize = payload.pitchSize;
+            t.category = payload.category;
+            t.format = 'Liga + Playoffs (' + payload.category + ')';
+            t.maxTeams = payload.maxTeams;
+            t.startDate = payload.startDate;
+            t.prize = payload.prize;
+            t.registrationFee = payload.registrationFee;
+            t.refereeFee = payload.refereeFee;
+            closeGlobalModal();
+            saveDB();
+            renderViewport();
+            apiRequest('PUT', '/api/tournaments/' + tourneyId, payload);
+            notify('Torneo actualizado oficialmente.');
         }
 
         function handleAdminDeleteTourney(tourneyId) {
@@ -6053,7 +7054,10 @@
                         '<strong class="text-white block">' + rf.name + '</strong>' +
                         '<span class="font-mono text-amber-300 text-[11px]">' + rf.email + '</span>' +
                     '</div>' +
-                    '<button onclick="handleDeleteReferee(\'' + rf.id + '\')" class="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 text-[11px] font-bold cursor-pointer">Eliminar</button>' +
+                    '<div class="flex gap-1.5">' +
+                        '<button onclick="openEditRefereeModal(\'' + rf.id + '\')" class="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[11px] font-bold cursor-pointer">' + lucideIcon('pencil') + ' Editar</button>' +
+                        '<button onclick="handleDeleteReferee(\'' + rf.id + '\')" class="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 text-[11px] font-bold cursor-pointer">Eliminar</button>' +
+                    '</div>' +
                 '</div>';
             }
 
@@ -6155,6 +7159,73 @@
             }
             openAdminSecurityModal();
             notify('Árbitro ' + name + ' creado y credenciales copiadas al portapapeles');
+        }
+
+        function openEditRefereeModal(refId) {
+            var rf = null;
+            for (var i = 0; i < (db.referees || []).length; i++) {
+                if (db.referees[i].id === refId) { rf = db.referees[i]; break; }
+            }
+            if (!rf) return;
+            var modal = document.getElementById('global-modal');
+            var body = document.getElementById('global-modal-body');
+            body.innerHTML = '' +
+                '<div class="space-y-4">' +
+                    '<div class="flex items-center justify-between border-b border-slate-800 pb-3">' +
+                        '<div>' +
+                            '<span class="text-[10px] font-mono uppercase text-amber-400 font-bold">Cuerpo Arbitral • Liga F7 Caracas</span>' +
+                            '<h3 class="text-base sm:text-lg font-black text-white m-0">Editar Datos del Árbitro</h3>' +
+                        '</div>' +
+                        '<button onclick="openAdminSecurityModal()" class="px-2.5 py-1 rounded-lg bg-slate-800 text-white text-xs font-bold border-0 cursor-pointer">✕</button>' +
+                    '</div>' +
+                    '<form onsubmit="handleSaveEditedReferee(event, \'' + rf.id + '\')" class="space-y-3 text-xs">' +
+                        '<div>' +
+                            '<label class="block font-bold text-slate-300 mb-1">Nombre y Apellido</label>' +
+                            '<input type="text" id="edt-ref-name" required maxlength="80" oninput="sanitizeLettersOnly(this)" value="' + (rf.name || '') + '" class="fallback-input">' +
+                        '</div>' +
+                        '<div>' +
+                            '<label class="block font-bold text-slate-300 mb-1">Correo de Acceso</label>' +
+                            '<input type="email" id="edt-ref-email" required maxlength="120" value="' + (rf.email || '') + '" class="fallback-input">' +
+                        '</div>' +
+                        '<div>' +
+                            '<label class="block font-bold text-slate-300 mb-1">Nueva Contraseña (dejar vacío para mantener la actual)</label>' +
+                            '<input type="text" id="edt-ref-pass" maxlength="64" placeholder="Opcional (mín. 4 caracteres)" class="fallback-input font-mono">' +
+                        '</div>' +
+                        '<div class="flex justify-end gap-2 pt-2">' +
+                            '<button type="button" onclick="openAdminSecurityModal()" class="px-4 py-2.5 rounded-xl bg-slate-800 text-slate-300 font-bold border-0 cursor-pointer">Volver</button>' +
+                            '<button type="submit" class="btn-primary-gradient px-5 py-2.5 text-xs sm:text-sm font-black">Guardar Cambios</button>' +
+                        '</div>' +
+                    '</form>' +
+                '</div>';
+            modal.style.display = 'flex';
+        }
+
+        function handleSaveEditedReferee(e, refId) {
+            e.preventDefault();
+            var name = document.getElementById('edt-ref-name').value.trim();
+            var email = document.getElementById('edt-ref-email').value.trim().toLowerCase();
+            var pass = document.getElementById('edt-ref-pass').value.trim();
+            if (!isValidLettersOnly(name)) {
+                notify('El nombre del árbitro solo puede contener letras.');
+                return;
+            }
+            if (pass && pass.length < 4) {
+                notify('La contraseña debe tener al menos 4 caracteres.');
+                return;
+            }
+            for (var i = 0; i < (db.referees || []).length; i++) {
+                if (db.referees[i].id === refId) {
+                    db.referees[i].name = name;
+                    db.referees[i].email = email;
+                    if (pass) db.referees[i].pass = pass;
+                }
+            }
+            saveDB();
+            apiRequest('PUT', '/api/admin/referees/' + refId, { name: name, email: email, password: pass || undefined }, function() {
+                openAdminSecurityModal();
+                notify('Datos del árbitro actualizados.');
+            });
+            openAdminSecurityModal();
         }
 
         function handleDeleteReferee(refId) {
@@ -6263,12 +7334,15 @@
                     '<td class="py-3 font-mono font-black text-emerald-400">' + py.amount + '</td>' +
                     '<td class="py-3 text-xs text-slate-300">' + (py.method || 'Por pagar') + (py.reference && py.reference !== 'Sin comprobante' ? ' <span class="font-mono text-cyan-300">(' + py.reference + ')</span>' : '') + '</td>' +
                     '<td class="py-3">' + badge + '</td>' +
-                    '<td class="py-3 text-right pr-2 space-x-1">' +
-                        (py.status !== 'unpaid'
-                            ? '<button onclick="openPaymentReceiptModal(\'' + py.id + '\')" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-[11px] font-bold cursor-pointer">Ver Capture</button>'
-                            : '') +
-                        '<button onclick="setAdminPaymentStatus(\'' + py.id + '\', \'approved\')" class="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 text-[11px] font-black border-0 cursor-pointer">✓ Verificar Pago</button>' +
-                        '<button onclick="setAdminPaymentStatus(\'' + py.id + '\', \'rejected\')" class="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 text-[11px] font-bold cursor-pointer">✕</button>' +
+                    '<td class="py-3 text-right pr-2">' +
+                        '<div class="mobile-action-group">' +
+                            (py.status !== 'unpaid'
+                                ? '<button onclick="openPaymentReceiptModal(\'' + py.id + '\')" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-[11px] font-bold cursor-pointer">Ver Capture</button>'
+                                : '') +
+                            '<button onclick="openEditPaymentModal(\'' + py.id + '\')" class="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[11px] font-bold cursor-pointer">' + lucideIcon('pencil') + ' Editar</button>' +
+                            '<button onclick="setAdminPaymentStatus(\'' + py.id + '\', \'approved\')" class="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 text-[11px] font-black border-0 cursor-pointer">✓ Verificar Pago</button>' +
+                            '<button onclick="setAdminPaymentStatus(\'' + py.id + '\', \'rejected\')" class="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 text-[11px] font-bold cursor-pointer">✕</button>' +
+                        '</div>' +
                     '</td>' +
                 '</tr>';
             }
@@ -7165,6 +8239,7 @@
             }
 
             vp.innerHTML = '<div class="' + (routeChanged ? 'view-transition-enter' : '') + '">' + contentHtml + '</div>';
+            refreshLucideIcons();
         }
 
         // Hidratar al cargar, leer ruta de la barra de direcciones y conectar con PostgreSQL + Socket.IO
@@ -7174,6 +8249,27 @@
             ensureGlobalLiveClockTick();
             renderViewport();
             initRealtimeSync();
+            var modalBodyEl = document.getElementById('global-modal-body');
+            if (modalBodyEl && typeof MutationObserver !== 'undefined') {
+                new MutationObserver(function() { refreshLucideIcons(); }).observe(modalBodyEl, { childList: true, subtree: true });
+            }
+            document.addEventListener('change', function(e) {
+                if (e.target && e.target.tagName === 'SELECT') {
+                    validateSelectIntegrity(e.target);
+                }
+            }, true);
+            document.addEventListener('submit', function(e) {
+                var form = e.target;
+                if (!form || !form.querySelectorAll) return;
+                var selects = form.querySelectorAll('select');
+                for (var i = 0; i < selects.length; i++) {
+                    if (!validateSelectIntegrity(selects[i])) {
+                        e.preventDefault();
+                        e.stopImmediatePropagation();
+                        return false;
+                    }
+                }
+            }, true);
         };
     </script>
 </body>

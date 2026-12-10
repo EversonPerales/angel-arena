@@ -73,6 +73,35 @@ app.use((req, res, next) => {
 
 app.use(express.static(path.join(__dirname, 'public')));
 
+const ALLOWED_POSITIONS = new Set(['POR', 'DEF', 'MED', 'DEL']);
+const ALLOWED_STAFF_ROLES = new Set([
+  'Director Técnico',
+  'Asistente Técnico',
+  'Preparador Físico',
+  'Entrenador de Porteros',
+  'Fisioterapeuta / Médico',
+  'Delegado de Campo'
+]);
+const ALLOWED_CATEGORIES = new Set([
+  'Sub-6', 'Sub-8', 'Sub-10', 'Sub-11', 'Sub-12', 'Sub-13',
+  'Sub-14', 'Sub-15', 'Sub-17', 'Sub-20', 'Categoría Libre', 'Femenino Libre'
+]);
+const ALLOWED_PITCH_MODES = new Set(['5v5', '7v7', '11v11']);
+const ALLOWED_FORMATIONS = new Set(['1-2-1', '2-2', '1-1-2', '2-3-1', '3-2-1', '2-2-2', '4-3-3', '4-4-2', '3-5-2']);
+const ALLOWED_MAX_TEAMS = new Set([4, 8, 12, 16]);
+const ALLOWED_PAYMENT_CONCEPTS = new Set([
+  'Inscripción Oficial de Torneo',
+  'Arbitraje de Jornada',
+  'Abono de Inscripción',
+  'Pago de Sanción / Multa Disciplinaria'
+]);
+const ALLOWED_PAYMENT_METHODS = new Set(['Pago Móvil', 'Zelle', 'Transferencia Bancaria', 'Efectivo Divisas']);
+const ALLOWED_PAYMENT_STATUSES = new Set(['unpaid', 'pending', 'approved', 'rejected']);
+const ALLOWED_MATCH_STATUSES = new Set(['scheduled', 'live', 'finished', 'suspended']);
+const ALLOWED_MATCH_PERIODS = new Set(['1T', 'ET', '2T', 'FIN']);
+const ALLOWED_EVENT_TYPES = new Set(['goal', 'yellow', 'red', 'sub']);
+const VZLA_PHONE_REGEX = /^(0412|0422|0414|0424|0416|0426)\d{7}$/;
+
 // Extrae el ID numérico tanto de 'team-1' / 'p-5' como de '1' / 1
 function parseId(raw) {
   if (raw === null || raw === undefined) return null;
@@ -729,27 +758,51 @@ app.post('/api/auth/register-club', authenticateToken, authorizeRoles('admin'), 
   if (!clubName || !coachName || !email || !password) {
     return res.status(400).json({ error: 'Todos los campos del club (nombre, responsable, correo y contraseña) son obligatorios.' });
   }
+  const cleanClubName = String(clubName).trim();
+  const cleanCoachName = String(coachName).trim();
+  const cleanEmail = String(email).trim().toLowerCase();
+  const cleanPass = String(password).trim();
+  if (cleanClubName.length > 80) {
+    return res.status(400).json({ error: 'El nombre del club no puede superar los 80 caracteres.' });
+  }
+  if (!/^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$/.test(cleanCoachName) || cleanCoachName.length > 80) {
+    return res.status(400).json({ error: 'El nombre del responsable/DT solo puede contener letras (máx. 80 caracteres).' });
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanEmail.length > 120) {
+    return res.status(400).json({ error: 'El correo electrónico no tiene un formato válido.' });
+  }
+  if (cleanPass.length < 4 || cleanPass.length > 64) {
+    return res.status(400).json({ error: 'La contraseña debe tener entre 4 y 64 caracteres.' });
+  }
+  if (pitchMode && !ALLOWED_PITCH_MODES.has(pitchMode)) {
+    return res.status(400).json({ error: 'Modalidad de cancha no válida.' });
+  }
+  const cleanShortInput = String(shortName || '').trim().toUpperCase();
+  if (cleanShortInput && (!/^[A-ZÁÉÍÓÚÑÜ]+$/.test(cleanShortInput) || cleanShortInput.length > 5)) {
+    return res.status(400).json({ error: 'Las siglas del club solo pueden contener letras (máx. 5).' });
+  }
+
   const client = await pool.connect();
   let numericTeamId = null;
   let newUser = null;
   try {
     await client.query('BEGIN');
 
-    const hash = await bcrypt.hash(String(password).trim(), 10);
+    const hash = await bcrypt.hash(cleanPass, 10);
     const userIns = await client.query(
       `INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, 'club') RETURNING id, name, email, role`,
-      [String(coachName).trim(), String(email).trim().toLowerCase(), hash]
+      [cleanCoachName, cleanEmail, hash]
     );
     newUser = userIns.rows[0];
 
-    const mode = pitchMode === '11v11' ? '11v11' : pitchMode === '7v7' ? '7v7' : '5v5';
+    const mode = pitchMode || '7v7';
     const defaultFormation = mode === '11v11' ? '4-3-3' : mode === '7v7' ? '2-3-1' : '1-2-1';
-    const cleanShort = (shortName || String(clubName).substring(0, 3) || 'CLB').toUpperCase().substring(0, 5);
+    const cleanShort = (cleanShortInput || cleanClubName.replace(/[^A-Za-z]/g, '').substring(0, 3) || 'CLB').toUpperCase().substring(0, 5);
 
     const teamIns = await client.query(
       `INSERT INTO teams (name, short_name, coach_name, owner_id, primary_color, pitch_mode, formation)
        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-      [String(clubName).trim(), cleanShort, String(coachName).trim(), newUser.id, primaryColor || '#10B981', mode, defaultFormation]
+      [cleanClubName, cleanShort, cleanCoachName, newUser.id, primaryColor || '#10B981', mode, defaultFormation]
     );
     numericTeamId = teamIns.rows[0].id;
 
@@ -848,10 +901,16 @@ app.post('/api/teams/subteams', authenticateToken, authorizeRoles('club'), async
       return res.status(404).json({ error: 'Club principal no encontrado.' });
     }
     const parent = parentRes.rows[0];
-    const mode = pitchMode === '11v11' ? '11v11' : pitchMode === '7v7' ? '7v7' : '5v5';
+    if (pitchMode && !ALLOWED_PITCH_MODES.has(pitchMode)) {
+      return res.status(400).json({ error: 'Modalidad de cancha inválida.' });
+    }
+    const mode = pitchMode || '7v7';
     const defaultForm = mode === '11v11' ? '4-3-3' : mode === '7v7' ? '2-3-1' : '1-2-1';
     const cleanShort = (shortName || parent.short_name || cleanName.substring(0, 3) || 'SUB').toUpperCase().substring(0, 5);
     const cleanCat = String(category || 'Categoría Libre').trim();
+    if (!ALLOWED_CATEGORIES.has(cleanCat)) {
+      return res.status(400).json({ error: 'Categoría de edad no válida.' });
+    }
 
     const ins = await pool.query(
       `INSERT INTO teams (name, short_name, coach_name, owner_id, parent_team_id, category_label, primary_color, logo_url, pitch_mode, formation)
@@ -916,6 +975,16 @@ app.put('/api/teams/my-tactics', authenticateToken, authorizeRoles('club'), asyn
     const teamId = await resolveAuthorizedTeamId(req, reqTeamId, client);
     if (!teamId) return res.status(403).json({ error: 'No tienes permisos sobre este sub-equipo.' });
 
+    if (category && !ALLOWED_CATEGORIES.has(String(category).trim())) {
+      return res.status(400).json({ error: 'Categoría de equipo no válida.' });
+    }
+    if (pitchMode && !ALLOWED_PITCH_MODES.has(pitchMode)) {
+      return res.status(400).json({ error: 'Modalidad de cancha no válida.' });
+    }
+    if (formation && !ALLOWED_FORMATIONS.has(formation)) {
+      return res.status(400).json({ error: 'Formación táctica no válida.' });
+    }
+
     await client.query('BEGIN');
 
     if (logoUrl !== undefined || color || shortName || name || category) {
@@ -937,7 +1006,10 @@ app.put('/api/teams/my-tactics', authenticateToken, authorizeRoles('club'), asyn
     }
 
     if (pitchMode) {
-      const mode = pitchMode === '11v11' ? '11v11' : pitchMode === '7v7' ? '7v7' : '5v5';
+      if (pitchMode && !ALLOWED_PITCH_MODES.has(pitchMode)) {
+      return res.status(400).json({ error: 'Modalidad de cancha no válida.' });
+    }
+    const mode = pitchMode || '7v7';
       const defaultForm = formation || (mode === '11v11' ? '4-3-3' : mode === '7v7' ? '2-3-1' : '1-2-1');
       const maxSt = mode === '11v11' ? 11 : mode === '7v7' ? 7 : 5;
 
@@ -1130,6 +1202,11 @@ app.post('/api/players', authenticateToken, authorizeRoles('club'), async (req, 
       specialConditionDoc
     } = req.body;
 
+    const cleanPos = String(pos || 'MED').trim().toUpperCase();
+    if (!ALLOWED_POSITIONS.has(cleanPos)) {
+      return res.status(400).json({ error: 'Posición en cancha no válida.' });
+    }
+
     const dorsal = Number(number);
     if (!dorsal || dorsal < 1 || dorsal > 99) {
       return res.status(400).json({ error: 'El dorsal debe estar entre 1 y 99.' });
@@ -1243,7 +1320,7 @@ app.post('/api/players', authenticateToken, authorizeRoles('club'), async (req, 
         repIdDoc || null,
         hasSpecialCondition ? specialConditionDoc : null,
         dorsal,
-        pos || 'MED',
+        cleanPos,
         nextOrder
       ]
     );
@@ -1255,10 +1332,175 @@ app.post('/api/players', authenticateToken, authorizeRoles('club'), async (req, 
   }
 });
 
+app.put('/api/players/:playerId', authenticateToken, authorizeRoles('club', 'admin'), async (req, res) => {
+  try {
+    const playerId = parseId(req.params.playerId);
+    if (!playerId) return res.status(400).json({ error: 'ID de jugador inválido.' });
+
+    const existingRes = await pool.query('SELECT * FROM players WHERE id = $1', [playerId]);
+    if (existingRes.rows.length === 0) return res.status(404).json({ error: 'Jugador no encontrado.' });
+    const existing = existingRes.rows[0];
+    const teamId = existing.team_id;
+
+    if (req.user.role === 'club') {
+      const authTeamId = await resolveAuthorizedTeamId(req, teamId);
+      if (!authTeamId || authTeamId !== teamId) {
+        return res.status(403).json({ error: 'No puedes editar jugadores de otro club.' });
+      }
+    }
+
+    const {
+      firstName,
+      lastName,
+      number,
+      pos,
+      birthDate,
+      idNumber,
+      schoolJoinDate,
+      repIdNumber,
+      hasIdCard,
+      hasSpecialCondition,
+      specialConditionDetail,
+      photoUrl,
+      birthCertDoc,
+      playerIdDoc,
+      repIdDoc,
+      specialConditionDoc
+    } = req.body;
+
+    const cleanPos = String(pos || existing.position || 'MED').trim().toUpperCase();
+    if (!ALLOWED_POSITIONS.has(cleanPos)) {
+      return res.status(400).json({ error: 'Posición en cancha no válida.' });
+    }
+
+    const dorsal = Number(number);
+    if (!dorsal || dorsal < 1 || dorsal > 99) {
+      return res.status(400).json({ error: 'El dorsal debe estar entre 1 y 99.' });
+    }
+
+    const dupCheck = await pool.query(
+      'SELECT id, full_name FROM players WHERE team_id = $1 AND dorsal = $2 AND id <> $3',
+      [teamId, dorsal, playerId]
+    );
+    if (dupCheck.rows.length > 0) {
+      return res.status(409).json({
+        error: `El dorsal #${dorsal} ya está ocupado en esta categoría por ${dupCheck.rows[0].full_name}.`
+      });
+    }
+
+    const cleanFirst = String(firstName || '').trim();
+    const cleanLast = String(lastName || '').trim();
+    const fullName = `${cleanFirst} ${cleanLast}`.trim();
+    if (!cleanFirst || !cleanLast || !birthDate || !schoolJoinDate) {
+      return res.status(400).json({
+        error: 'Nombres, apellidos, fecha de nacimiento y fecha de ingreso son obligatorios.'
+      });
+    }
+    const lettersOnlyRegex = /^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$/;
+    if (!lettersOnlyRegex.test(cleanFirst) || !lettersOnlyRegex.test(cleanLast)) {
+      return res.status(400).json({ error: 'Los nombres y apellidos del jugador solo pueden contener letras.' });
+    }
+    if (cleanFirst.length > 60 || cleanLast.length > 60) {
+      return res.status(400).json({ error: 'Los nombres y apellidos no pueden superar 60 caracteres.' });
+    }
+
+    const cleanIdNumber = String(idNumber || '').trim();
+    const cleanRepId = String(repIdNumber || '').trim();
+    if (cleanIdNumber && !/^\d{5,12}$/.test(cleanIdNumber)) {
+      return res.status(400).json({ error: 'La cédula del jugador debe contener solo números (5 a 12 dígitos).' });
+    }
+    if (cleanRepId && !/^\d{5,12}$/.test(cleanRepId)) {
+      return res.status(400).json({ error: 'La cédula del representante debe contener solo números (5 a 12 dígitos).' });
+    }
+
+    const teamCatRes = await pool.query('SELECT category_label FROM teams WHERE id = $1', [teamId]);
+    const ageBounds = getCategoryAgeBounds(teamCatRes.rows[0]?.category_label);
+    const bParts = String(birthDate).split('-');
+    let ageYears = 0;
+    if (bParts.length === 3) {
+      const now = new Date();
+      ageYears = now.getUTCFullYear() - Number(bParts[0]);
+      const mDiff = (now.getUTCMonth() + 1) - Number(bParts[1]);
+      if (mDiff < 0 || (mDiff === 0 && now.getUTCDate() < Number(bParts[2]))) ageYears--;
+      if (ageYears < ageBounds.minAge || ageYears > ageBounds.maxAge) {
+        return res.status(400).json({
+          error: `La edad del jugador (${ageYears} años) no corresponde a la categoría ${ageBounds.label} (permitido: ${ageBounds.minAge} a ${ageBounds.maxAge} años).`
+        });
+      }
+    }
+
+    const effectiveHasId = Boolean(hasIdCard) || ageYears >= 18;
+    const hasExistingIdDoc = Boolean(existing.player_id_doc);
+    if (ageYears >= 18 && (!cleanIdNumber || (!playerIdDoc && !hasExistingIdDoc))) {
+      return res.status(400).json({
+        error: 'El jugador es mayor de edad (18+ años): su número de cédula y la foto de la cédula son obligatorios.'
+      });
+    }
+    if (effectiveHasId && !cleanIdNumber) {
+      return res.status(400).json({ error: 'Debes indicar el número de cédula del jugador.' });
+    }
+    if (hasSpecialCondition && (!String(specialConditionDetail || '').trim() || (!specialConditionDoc && !existing.special_condition_doc))) {
+      return res.status(400).json({ error: 'Debes especificar la condición especial y contar con su documento de soporte.' });
+    }
+
+    await pool.query(
+      `UPDATE players SET
+        full_name = $1,
+        first_name = $2,
+        last_name = $3,
+        birth_date = $4,
+        id_number = $5,
+        school_join_date = $6,
+        rep_id_number = $7,
+        has_special_condition = $8,
+        special_condition_detail = $9,
+        dorsal = $10,
+        position = $11,
+        photo_url = COALESCE($12, photo_url),
+        birth_cert_doc = COALESCE($13, birth_cert_doc),
+        player_id_doc = CASE WHEN $14::boolean THEN COALESCE($15, player_id_doc) ELSE NULL END,
+        rep_id_doc = COALESCE($16, rep_id_doc),
+        special_condition_doc = CASE WHEN $8::boolean THEN COALESCE($17, special_condition_doc) ELSE NULL END
+       WHERE id = $18`,
+      [
+        fullName,
+        cleanFirst,
+        cleanLast,
+        birthDate,
+        effectiveHasId ? cleanIdNumber : null,
+        schoolJoinDate,
+        cleanRepId || null,
+        Boolean(hasSpecialCondition),
+        hasSpecialCondition ? String(specialConditionDetail || '').trim() : null,
+        dorsal,
+        cleanPos,
+        photoUrl || null,
+        birthCertDoc || null,
+        effectiveHasId,
+        playerIdDoc || null,
+        repIdDoc || null,
+        specialConditionDoc || null,
+        playerId
+      ]
+    );
+
+    const state = await broadcastState();
+    res.json({ message: 'Información del jugador actualizada correctamente.', state });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 app.put('/api/players/:playerId/photo', authenticateToken, authorizeRoles('club', 'admin'), async (req, res) => {
   try {
     const playerId = parseId(req.params.playerId);
     const { photoUrl, docStatus, status, clearSuspension } = req.body;
+    if (docStatus && docStatus !== 'approved' && docStatus !== 'rejected') {
+      return res.status(400).json({ error: 'Estado documental no válido.' });
+    }
+    if (status && status !== 'Disponible' && status !== 'Lesionado' && status !== 'Suspendido') {
+      return res.status(400).json({ error: 'Estado de jugador no válido.' });
+    }
     if (photoUrl !== undefined) {
       await pool.query('UPDATE players SET photo_url = $1 WHERE id = $2', [photoUrl || null, playerId]);
     }
@@ -1307,8 +1549,15 @@ app.put('/api/admin/clubs/:teamId/password', authenticateToken, authorizeRoles('
   try {
     const teamId = parseId(req.params.teamId);
     const { password, email } = req.body;
-    if (!password || String(password).trim().length < 4) {
-      return res.status(400).json({ error: 'La nueva contraseña debe tener al menos 4 caracteres.' });
+    const cleanPass = String(password || '').trim();
+    if (cleanPass.length < 4 || cleanPass.length > 64) {
+      return res.status(400).json({ error: 'La nueva contraseña debe tener entre 4 y 64 caracteres.' });
+    }
+    if (email && String(email).trim()) {
+      const cleanEmail = String(email).trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanEmail.length > 120) {
+        return res.status(400).json({ error: 'El correo electrónico del club no tiene un formato válido.' });
+      }
     }
     const tmRes = await pool.query('SELECT owner_id, name FROM teams WHERE id = $1', [teamId]);
     if (tmRes.rows.length === 0) return res.status(404).json({ error: 'Club no encontrado.' });
@@ -1367,15 +1616,62 @@ app.post('/api/admin/referees', authenticateToken, authorizeRoles('admin'), asyn
     if (!name || !email || !password) {
       return res.status(400).json({ error: 'Nombre, correo y contraseña del árbitro son obligatorios.' });
     }
-    const hash = await bcrypt.hash(String(password).trim(), 10);
+    const cleanRefName = String(name).trim();
+    const cleanRefEmail = String(email).trim().toLowerCase();
+    const cleanRefPass = String(password).trim();
+    if (!/^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$/.test(cleanRefName) || cleanRefName.length > 80) {
+      return res.status(400).json({ error: 'El nombre del árbitro solo puede contener letras (máx. 80 caracteres).' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanRefEmail) || cleanRefEmail.length > 120) {
+      return res.status(400).json({ error: 'El correo electrónico del árbitro no tiene un formato válido.' });
+    }
+    if (cleanRefPass.length < 4 || cleanRefPass.length > 64) {
+      return res.status(400).json({ error: 'La contraseña del árbitro debe tener entre 4 y 64 caracteres.' });
+    }
+    const hash = await bcrypt.hash(cleanRefPass, 10);
     await pool.query(
       `INSERT INTO users (name, email, password_hash, role)
        VALUES ($1, $2, $3, 'referee')
        ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name, password_hash = EXCLUDED.password_hash, role = 'referee'`,
-      [String(name).trim(), String(email).trim().toLowerCase(), hash]
+      [cleanRefName, cleanRefEmail, hash]
     );
     const state = await broadcastState();
     res.status(201).json({ message: 'Árbitro oficial acreditado.', state });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.put('/api/admin/referees/:refId', authenticateToken, authorizeRoles('admin'), async (req, res) => {
+  try {
+    const refId = parseId(req.params.refId);
+    const { name, email, password } = req.body;
+    const cleanRefName = String(name || '').trim();
+    const cleanRefEmail = String(email || '').trim().toLowerCase();
+    if (!/^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$/.test(cleanRefName) || cleanRefName.length > 80) {
+      return res.status(400).json({ error: 'El nombre del árbitro solo puede contener letras (máx. 80 caracteres).' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanRefEmail) || cleanRefEmail.length > 120) {
+      return res.status(400).json({ error: 'El correo electrónico del árbitro no tiene un formato válido.' });
+    }
+    if (password && String(password).trim()) {
+      const cleanPass = String(password).trim();
+      if (cleanPass.length < 4 || cleanPass.length > 64) {
+        return res.status(400).json({ error: 'La contraseña del árbitro debe tener entre 4 y 64 caracteres.' });
+      }
+      const hash = await bcrypt.hash(cleanPass, 10);
+      await pool.query(
+        "UPDATE users SET name = $1, email = $2, password_hash = $3 WHERE id = $4 AND role = 'referee'",
+        [cleanRefName, cleanRefEmail, hash, refId]
+      );
+    } else {
+      await pool.query(
+        "UPDATE users SET name = $1, email = $2 WHERE id = $3 AND role = 'referee'",
+        [cleanRefName, cleanRefEmail, refId]
+      );
+    }
+    const state = await broadcastState();
+    res.json({ message: 'Datos del árbitro actualizados.', state });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -1395,10 +1691,11 @@ app.delete('/api/admin/referees/:refId', authenticateToken, authorizeRoles('admi
 app.put('/api/admin/my-password', authenticateToken, authorizeRoles('admin'), async (req, res) => {
   try {
     const { password } = req.body;
-    if (!password || String(password).trim().length < 4) {
-      return res.status(400).json({ error: 'La contraseña debe tener al menos 4 caracteres.' });
+    const cleanAdminPass = String(password || '').trim();
+    if (cleanAdminPass.length < 4 || cleanAdminPass.length > 64) {
+      return res.status(400).json({ error: 'La contraseña debe tener entre 4 y 64 caracteres.' });
     }
-    const hash = await bcrypt.hash(String(password).trim(), 10);
+    const hash = await bcrypt.hash(cleanAdminPass, 10);
     await pool.query("UPDATE users SET password_hash = $1 WHERE role = 'admin'", [hash]);
     res.json({ message: 'Contraseña de administrador actualizada en PostgreSQL.' });
   } catch (err) {
@@ -1453,17 +1750,65 @@ app.delete('/api/matches/:matchId', authenticateToken, authorizeRoles('admin'), 
 // ==========================================
 // 2.4 CONTROL DE PAGOS Y SOLVENCIA DEL CLUB
 // ==========================================
+function normalizePaymentReference(method, rawRef) {
+  const m = String(method || '').trim();
+  const ref = String(rawRef || '').trim();
+  if (m.toLowerCase().includes('efectivo')) {
+    return { ok: true, value: 'Efectivo (Sin referencia)' };
+  }
+  if (m === 'Pago Móvil' || m === 'Pago Movil') {
+    if (!/^\d{4}$/.test(ref)) {
+      return { ok: false, error: 'Para Pago Móvil debes ingresar exactamente los últimos 4 dígitos numéricos de la referencia.' };
+    }
+    return { ok: true, value: ref };
+  }
+  if (!/^\d{4,20}$/.test(ref)) {
+    return { ok: false, error: 'La referencia debe contener solo números (entre 4 y 20 dígitos).' };
+  }
+  return { ok: true, value: ref };
+}
+
 app.post('/api/payments', authenticateToken, authorizeRoles('club'), async (req, res) => {
   try {
     const { teamId: reqTeamId, tournamentId, concept, amount, method, reference, date, receiptDoc } = req.body;
     const teamId = await resolveAuthorizedTeamId(req, reqTeamId);
     if (!teamId) return res.status(403).json({ error: 'No tienes permisos sobre este equipo.' });
-    const tId = tournamentId ? parseId(tournamentId) : 1;
+    const tId = parseId(tournamentId);
+    if (!tId) {
+      return res.status(400).json({ error: 'Debes seleccionar un torneo válido donde el equipo esté inscrito.' });
+    }
+
+    const regCheck = await pool.query(
+      'SELECT 1 FROM tournament_registrations WHERE tournament_id = $1 AND team_id = $2',
+      [tId, teamId]
+    );
+    if (regCheck.rows.length === 0) {
+      return res.status(400).json({ error: 'No puedes reportar pagos hasta que el equipo esté inscrito en este torneo.' });
+    }
+
+    if (!ALLOWED_PAYMENT_CONCEPTS.has(String(concept || '').trim())) {
+      return res.status(400).json({ error: 'Concepto de pago no válido.' });
+    }
+    if (!ALLOWED_PAYMENT_METHODS.has(String(method || '').trim())) {
+      return res.status(400).json({ error: 'Método de pago no válido.' });
+    }
+
+    const rawAmt = String(amount || '').replace(/[^0-9.]/g, '');
+    const amtNum = parseFloat(rawAmt);
+    if (!rawAmt || Number.isNaN(amtNum) || amtNum <= 0) {
+      return res.status(400).json({ error: 'Debes ingresar un monto válido en USD mayor a 0.' });
+    }
+    const formattedAmount = `$${Number.isInteger(amtNum) ? amtNum : amtNum.toFixed(2)} USD`;
+
+    const refCheck = normalizePaymentReference(method, reference);
+    if (!refCheck.ok) {
+      return res.status(400).json({ error: refCheck.error });
+    }
 
     await pool.query(
       `INSERT INTO club_payments (team_id, tournament_id, concept, amount, method, reference, payment_date, receipt_doc, status)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')`,
-      [teamId, tId, concept, amount, method, reference, date || 'Hoy', receiptDoc || null]
+      [teamId, tId, concept, formattedAmount, method || 'Pago Móvil', refCheck.value, date || 'Hoy', receiptDoc || null]
     );
     const state = await broadcastState();
     res.status(201).json({ message: 'Pago reportado correctamente.', state });
@@ -1481,6 +1826,15 @@ app.put('/api/payments/:paymentId/receipt', authenticateToken, authorizeRoles('c
     const authTeamId = await resolveAuthorizedTeamId(req, payCheck.rows[0].team_id);
     if (!authTeamId) return res.status(403).json({ error: 'No tienes permisos sobre este pago.' });
 
+    const chosenMethod = String(method || 'Pago Móvil').trim();
+    if (!ALLOWED_PAYMENT_METHODS.has(chosenMethod)) {
+      return res.status(400).json({ error: 'Método de pago no válido.' });
+    }
+    const refCheck = normalizePaymentReference(chosenMethod, reference);
+    if (!refCheck.ok) {
+      return res.status(400).json({ error: refCheck.error });
+    }
+
     await pool.query(
       `UPDATE club_payments SET
         method = COALESCE($1, method),
@@ -1489,7 +1843,7 @@ app.put('/api/payments/:paymentId/receipt', authenticateToken, authorizeRoles('c
         payment_date = COALESCE($4, payment_date),
         status = 'pending'
        WHERE id = $5`,
-      [method || 'Pago Móvil', reference || 'Comprobante', receiptDoc || null, date || null, paymentId]
+      [chosenMethod, refCheck.value, receiptDoc || null, date || null, paymentId]
     );
     const state = await broadcastState();
     res.json({ message: 'Comprobante subido. En espera de verificación del organizador.', state });
@@ -1498,10 +1852,72 @@ app.put('/api/payments/:paymentId/receipt', authenticateToken, authorizeRoles('c
   }
 });
 
+app.put('/api/payments/:paymentId', authenticateToken, authorizeRoles('club', 'admin'), async (req, res) => {
+  try {
+    const paymentId = parseId(req.params.paymentId);
+    const payCheck = await pool.query('SELECT * FROM club_payments WHERE id = $1', [paymentId]);
+    if (payCheck.rows.length === 0) return res.status(404).json({ error: 'Registro de pago no encontrado.' });
+    const existing = payCheck.rows[0];
+
+    if (req.user.role === 'club') {
+      const authTeamId = await resolveAuthorizedTeamId(req, existing.team_id);
+      if (!authTeamId || authTeamId !== existing.team_id) {
+        return res.status(403).json({ error: 'No tienes permisos sobre este pago.' });
+      }
+      if (existing.status === 'approved') {
+        return res.status(400).json({ error: 'Un pago ya verificado por el organizador no puede ser modificado por el club.' });
+      }
+    }
+
+    const { concept, amount, method, reference, receiptDoc } = req.body;
+    const finalConcept = (req.user.role === 'admin' && concept && String(concept).trim())
+      ? String(concept).trim()
+      : existing.concept;
+
+    const rawAmt = String(amount !== undefined ? amount : existing.amount).replace(/[^0-9.]/g, '');
+    const amtNum = parseFloat(rawAmt);
+    if (!rawAmt || Number.isNaN(amtNum) || amtNum <= 0) {
+      return res.status(400).json({ error: 'Debes ingresar un monto válido en USD mayor a 0.' });
+    }
+    const formattedAmount = `$${Number.isInteger(amtNum) ? amtNum : amtNum.toFixed(2)} USD`;
+
+    const chosenMethod = String(method || existing.method || 'Pago Móvil').trim();
+    let finalRef = existing.reference;
+    if (chosenMethod !== 'Por pagar') {
+      if (!ALLOWED_PAYMENT_METHODS.has(chosenMethod)) {
+        return res.status(400).json({ error: 'Método de pago no válido.' });
+      }
+      const refCheck = normalizePaymentReference(chosenMethod, reference);
+      if (!refCheck.ok) {
+        return res.status(400).json({ error: refCheck.error });
+      }
+      finalRef = refCheck.value;
+    }
+
+    await pool.query(
+      `UPDATE club_payments SET
+        concept = $1,
+        amount = $2,
+        method = $3,
+        reference = $4,
+        receipt_doc = COALESCE($5, receipt_doc)
+       WHERE id = $6`,
+      [finalConcept, formattedAmount, chosenMethod, finalRef, receiptDoc || null, paymentId]
+    );
+    const state = await broadcastState();
+    res.json({ message: 'Información del pago actualizada.', state });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 app.put('/api/payments/:paymentId/status', authenticateToken, authorizeRoles('admin'), async (req, res) => {
   try {
     const paymentId = parseId(req.params.paymentId);
     const { status } = req.body;
+    if (!ALLOWED_PAYMENT_STATUSES.has(String(status || '').trim())) {
+      return res.status(400).json({ error: 'Estado de pago no válido.' });
+    }
     await pool.query('UPDATE club_payments SET status = $1 WHERE id = $2', [status, paymentId]);
     const state = await broadcastState();
     res.json({ message: 'Estado de pago actualizado.', state });
@@ -1534,9 +1950,12 @@ app.post('/api/staff', authenticateToken, authorizeRoles('club'), async (req, re
     if (!/^\d{5,12}$/.test(cleanStaffId)) {
       return res.status(400).json({ error: 'La cédula del integrante debe contener solo números (5 a 12 dígitos).' });
     }
+    if (!ALLOWED_STAFF_ROLES.has(String(roleTitle || '').trim())) {
+      return res.status(400).json({ error: 'Cargo del cuerpo técnico no válido.' });
+    }
     const cleanPhone = String(phone || '').trim();
-    if (cleanPhone && !/^\d{7,15}$/.test(cleanPhone)) {
-      return res.status(400).json({ error: 'El teléfono debe contener solo números (7 a 15 dígitos).' });
+    if (!VZLA_PHONE_REGEX.test(cleanPhone)) {
+      return res.status(400).json({ error: 'Teléfono inválido: selecciona una operadora venezolana válida (0412, 0422, 0414, 0424, 0416, 0426) y 7 dígitos (11 en total).' });
     }
     if (birthDate) {
       const bParts = String(birthDate).split('-');
@@ -1559,6 +1978,74 @@ app.post('/api/staff', authenticateToken, authorizeRoles('club'), async (req, re
 
     const state = await broadcastState();
     res.status(201).json({ message: 'Integrante del cuerpo técnico registrado.', state });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.put('/api/staff/:staffId', authenticateToken, authorizeRoles('club', 'admin'), async (req, res) => {
+  try {
+    const staffId = parseId(req.params.staffId);
+    const stCheck = await pool.query('SELECT * FROM club_staff WHERE id = $1', [staffId]);
+    if (stCheck.rows.length === 0) return res.status(404).json({ error: 'Integrante no encontrado.' });
+    const existing = stCheck.rows[0];
+    if (req.user.role === 'club') {
+      const teamId = parseId(req.user.teamId);
+      if (existing.team_id !== teamId) {
+        return res.status(403).json({ error: 'No tienes permisos sobre este integrante.' });
+      }
+    }
+
+    const { firstName, lastName, roleTitle, idNumber, birthDate, phone, joinDate, idDoc, licenseDoc } = req.body;
+    const cleanFirst = String(firstName || '').trim();
+    const cleanLast = String(lastName || '').trim();
+    const lettersOnlyRegex = /^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$/;
+    if (!cleanFirst || !cleanLast || !lettersOnlyRegex.test(cleanFirst) || !lettersOnlyRegex.test(cleanLast)) {
+      return res.status(400).json({ error: 'Los nombres y apellidos del cuerpo técnico solo pueden contener letras.' });
+    }
+    if (cleanFirst.length > 60 || cleanLast.length > 60) {
+      return res.status(400).json({ error: 'Los nombres y apellidos no pueden superar 60 caracteres.' });
+    }
+    if (!ALLOWED_STAFF_ROLES.has(String(roleTitle || '').trim())) {
+      return res.status(400).json({ error: 'Cargo del cuerpo técnico no válido.' });
+    }
+    const cleanStaffId = String(idNumber || '').trim();
+    if (!/^\d{5,12}$/.test(cleanStaffId)) {
+      return res.status(400).json({ error: 'La cédula del integrante debe contener solo números (5 a 12 dígitos).' });
+    }
+    const cleanPhone = String(phone || '').trim();
+    if (!VZLA_PHONE_REGEX.test(cleanPhone)) {
+      return res.status(400).json({ error: 'Teléfono inválido: operadora venezolana válida (0412, 0422, 0414, 0424, 0416, 0426) + 7 dígitos.' });
+    }
+    if (birthDate) {
+      const bParts = String(birthDate).split('-');
+      if (bParts.length === 3) {
+        const now = new Date();
+        let sAge = now.getUTCFullYear() - Number(bParts[0]);
+        const mDiff = (now.getUTCMonth() + 1) - Number(bParts[1]);
+        if (mDiff < 0 || (mDiff === 0 && now.getUTCDate() < Number(bParts[2]))) sAge--;
+        if (sAge < 18 || sAge > 85) {
+          return res.status(400).json({ error: 'El integrante del cuerpo técnico debe ser mayor de edad (18 a 85 años).' });
+        }
+      }
+    }
+
+    await pool.query(
+      `UPDATE club_staff SET
+        first_name = $1,
+        last_name = $2,
+        role_title = $3,
+        id_number = $4,
+        birth_date = $5,
+        phone = $6,
+        join_date = $7,
+        id_doc = COALESCE($8, id_doc),
+        license_doc = COALESCE($9, license_doc)
+       WHERE id = $10`,
+      [cleanFirst, cleanLast, roleTitle, cleanStaffId, birthDate || existing.birth_date, cleanPhone, joinDate || existing.join_date, idDoc || null, licenseDoc || null, staffId]
+    );
+    const state = await broadcastState();
+    res.json({ message: 'Integrante del cuerpo técnico actualizado.', state });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -1591,13 +2078,22 @@ app.post('/api/tournaments', authenticateToken, authorizeRoles('admin'), async (
     if (!name || !String(name).trim()) {
       return res.status(400).json({ error: 'El nombre del torneo es obligatorio.' });
     }
-    const cleanSize = pitchSize === '11v11' ? '11v11' : pitchSize === '7v7' ? '7v7' : '5v5';
+    if (pitchSize && !ALLOWED_PITCH_MODES.has(pitchSize)) {
+      return res.status(400).json({ error: 'Modalidad de cancha no válida.' });
+    }
+    const cleanSize = pitchSize || '7v7';
     const formatText = category ? `Liga + Playoffs (${category})` : 'Liga + Playoffs';
     const limitTeams = Number(maxTeams) || 8;
+    if (!ALLOWED_MAX_TEAMS.has(limitTeams)) {
+      return res.status(400).json({ error: 'Cupo máximo de equipos no válido (solo 4, 8, 12 o 16).' });
+    }
     const regFeeText = (registrationFee && String(registrationFee).trim()) || '$150 USD';
     const refFeeText = (refereeFee && String(refereeFee).trim()) || '$20 USD';
 
     const cleanCategory = (category && String(category).trim()) || 'Categoría Libre';
+    if (!ALLOWED_CATEGORIES.has(cleanCategory)) {
+      return res.status(400).json({ error: 'Categoría del torneo no válida.' });
+    }
     await client.query('BEGIN');
     const ins = await client.query(
       `INSERT INTO tournaments (name, format, category_label, pitch_size, max_teams, start_date, prize, registration_fee, referee_fee, status)
@@ -1625,6 +2121,51 @@ app.post('/api/tournaments', authenticateToken, authorizeRoles('admin'), async (
       message: 'Torneo creado y publicado sin equipos pre-inscritos.',
       tournamentId: 'tour-' + newTourneyId
     });
+  }
+});
+
+app.put('/api/tournaments/:tournamentId', authenticateToken, authorizeRoles('admin'), async (req, res) => {
+  try {
+    const tournamentId = parseId(req.params.tournamentId);
+    const { name, pitchSize, category, maxTeams, startDate, prize, registrationFee, refereeFee } = req.body || {};
+    const cleanName = String(name || '').trim();
+    if (!cleanName || cleanName.length > 100) {
+      return res.status(400).json({ error: 'El nombre del torneo es obligatorio (máx. 100 caracteres).' });
+    }
+    if (pitchSize && !ALLOWED_PITCH_MODES.has(pitchSize)) {
+      return res.status(400).json({ error: 'Modalidad de cancha no válida.' });
+    }
+    const cleanCategory = String(category || 'Categoría Libre').trim();
+    if (!ALLOWED_CATEGORIES.has(cleanCategory)) {
+      return res.status(400).json({ error: 'Categoría del torneo no válida.' });
+    }
+    const limitTeams = Number(maxTeams) || 8;
+    if (!ALLOWED_MAX_TEAMS.has(limitTeams)) {
+      return res.status(400).json({ error: 'Cupo máximo de equipos no válido.' });
+    }
+    const cleanSize = pitchSize || '7v7';
+    const formatText = `Liga + Playoffs (${cleanCategory})`;
+    const regFeeText = (registrationFee && String(registrationFee).trim()) || '$150 USD';
+    const refFeeText = (refereeFee && String(refereeFee).trim()) || '$20 USD';
+
+    await pool.query(
+      `UPDATE tournaments SET
+        name = $1,
+        format = $2,
+        category_label = $3,
+        pitch_size = $4,
+        max_teams = $5,
+        start_date = $6,
+        prize = $7,
+        registration_fee = $8,
+        referee_fee = $9
+       WHERE id = $10`,
+      [cleanName, formatText, cleanCategory, cleanSize, limitTeams, startDate || 'Por definir', prize || '', regFeeText, refFeeText, tournamentId]
+    );
+    const state = await broadcastState();
+    res.json({ message: 'Torneo actualizado oficialmente.', state });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
   }
 });
 
@@ -1962,6 +2503,13 @@ app.put('/api/matches/:matchId/state', authenticateToken, authorizeRoles('refere
       clockElapsedSec
     } = req.body;
 
+    if (status && !ALLOWED_MATCH_STATUSES.has(status)) {
+      return res.status(400).json({ error: 'Estado de partido no válido.' });
+    }
+    if (period && !ALLOWED_MATCH_PERIODS.has(period)) {
+      return res.status(400).json({ error: 'Periodo de partido no válido.' });
+    }
+
     if (status && minute !== undefined) {
       await pool.query('UPDATE matches SET status = $1, current_minute = $2 WHERE id = $3', [status, minute, matchId]);
     } else if (status) {
@@ -2056,6 +2604,12 @@ app.post('/api/matches/:matchId/events', authenticateToken, authorizeRoles('refe
     const assistPlayerId = req.body.assistPlayerId ? parseId(req.body.assistPlayerId) : null;
     let concededPlayerId = req.body.concededPlayerId ? parseId(req.body.concededPlayerId) : null;
     const { eventType, minute, period } = req.body;
+    if (!ALLOWED_EVENT_TYPES.has(eventType)) {
+      return res.status(400).json({ error: 'Tipo de evento arbitral no válido.' });
+    }
+    if (period && !ALLOWED_MATCH_PERIODS.has(period)) {
+      return res.status(400).json({ error: 'Periodo de partido no válido.' });
+    }
 
     await client.query('BEGIN');
 
