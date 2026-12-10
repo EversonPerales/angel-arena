@@ -97,7 +97,7 @@ const ALLOWED_PAYMENT_CONCEPTS = new Set([
 ]);
 const ALLOWED_PAYMENT_METHODS = new Set(['Pago Móvil', 'Zelle', 'Transferencia Bancaria', 'Efectivo Divisas']);
 const ALLOWED_PAYMENT_STATUSES = new Set(['unpaid', 'pending', 'approved', 'rejected']);
-const ALLOWED_MATCH_STATUSES = new Set(['scheduled', 'live', 'finished', 'suspended']);
+const ALLOWED_MATCH_STATUSES = new Set(['scheduled', 'live', 'finished', 'suspended', 'voided']);
 const ALLOWED_MATCH_PERIODS = new Set(['1T', 'ET', '2T', 'FIN']);
 const ALLOWED_EVENT_TYPES = new Set(['goal', 'yellow', 'red', 'sub']);
 const VZLA_PHONE_REGEX = /^(0412|0422|0414|0424|0416|0426)\d{7}$/;
@@ -185,7 +185,10 @@ async function initDatabase() {
       await client.query(`ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS category_label VARCHAR(50) DEFAULT 'Categoría Libre'`);
       await client.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS mvp_player_id INTEGER REFERENCES players(id) ON DELETE SET NULL`);
       await client.query(`ALTER TABLE matches DROP CONSTRAINT IF EXISTS matches_status_check`);
-      await client.query(`ALTER TABLE matches ADD CONSTRAINT matches_status_check CHECK (status IN ('scheduled', 'live', 'finished', 'suspended'))`);
+      await client.query(`ALTER TABLE matches ADD CONSTRAINT matches_status_check CHECK (status IN ('scheduled', 'live', 'finished', 'suspended', 'voided'))`);
+      await client.query(`ALTER TABLE tournament_registrations DROP CONSTRAINT IF EXISTS tournament_registrations_status_check`);
+      await client.query(`ALTER TABLE tournament_registrations ADD CONSTRAINT tournament_registrations_status_check CHECK (status IN ('pending', 'approved', 'rejected', 'withdrawn'))`);
+      await client.query(`ALTER TABLE tournament_registrations ADD COLUMN IF NOT EXISTS withdrawn_at TIMESTAMP DEFAULT NULL`);
       await client.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS suspension_reason TEXT`);
       await client.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS forfeit_winner_id INTEGER REFERENCES teams(id) ON DELETE SET NULL`);
       await client.query(`ALTER TABLE matches ADD COLUMN IF NOT EXISTS home_penalties INTEGER DEFAULT NULL`);
@@ -243,10 +246,11 @@ async function initDatabase() {
   console.error('No se pudo inicializar PostgreSQL tras varios intentos.');
 }
 
-function computeTournamentStandings(tourneyIdStr, teamIds, matchesList, teamsById, eventsList) {
+function computeTournamentStandings(tourneyIdStr, teamIds, matchesList, teamsById, eventsList, withdrawnTeamIds = []) {
   const playoffRounds = new Set(['Semifinal 1', 'Semifinal 2', 'GRAN FINAL']);
+  const withdrawnSet = new Set(withdrawnTeamIds || []);
   const regMatches = (matchesList || []).filter(
-    (m) => m.tournamentId === tourneyIdStr && !playoffRounds.has(m.round)
+    (m) => m.tournamentId === tourneyIdStr && !playoffRounds.has(m.round) && m.status !== 'voided'
   );
   const regMatchIds = new Set(regMatches.map((m) => m.id));
 
@@ -285,6 +289,7 @@ function computeTournamentStandings(tourneyIdStr, teamIds, matchesList, teamsByI
       name: team.name,
       shortName: team.shortName,
       color: team.color,
+      withdrawn: withdrawnSet.has(tid),
       pj,
       pg,
       pe,
@@ -297,8 +302,11 @@ function computeTournamentStandings(tourneyIdStr, teamIds, matchesList, teamsByI
     });
   }
 
-  // Orden base: 1° PTS (mayor a menor), 2° DG (mayor a menor), 3° GF (mayor a menor)
+  // Orden base: activos primero (retirados al final), luego 1° PTS, 2° DG, 3° GF
   rows.sort((a, b) => {
+    const aW = a.withdrawn ? 1 : 0;
+    const bW = b.withdrawn ? 1 : 0;
+    if (aW !== bW) return aW - bW;
     if (b.pts !== a.pts) return b.pts - a.pts;
     if (b.dg !== a.dg) return b.dg - a.dg;
     return b.gf - a.gf;
@@ -311,6 +319,7 @@ function computeTournamentStandings(tourneyIdStr, teamIds, matchesList, teamsByI
     let end = idx + 1;
     while (
       end < rows.length &&
+      rows[end].withdrawn === rows[idx].withdrawn &&
       rows[end].pts === rows[idx].pts &&
       rows[end].dg === rows[idx].dg &&
       rows[end].gf === rows[idx].gf
@@ -357,7 +366,7 @@ function computeTournamentStandings(tourneyIdStr, teamIds, matchesList, teamsByI
 async function getFullState(clientOrPool = pool) {
   const [tournamentsRes, regRes, teamsRes, playersRes, staffRes, paymentsRes, matchesRes, eventsRes, refsRes] = await Promise.all([
     clientOrPool.query('SELECT * FROM tournaments ORDER BY id DESC'),
-    clientOrPool.query("SELECT * FROM tournament_registrations WHERE status = 'approved' ORDER BY registered_at ASC"),
+    clientOrPool.query("SELECT * FROM tournament_registrations WHERE status IN ('approved', 'withdrawn') ORDER BY registered_at ASC"),
     clientOrPool.query('SELECT tm.*, u.email AS owner_email FROM teams tm LEFT JOIN users u ON tm.owner_id = u.id ORDER BY tm.id ASC'),
     clientOrPool.query(`
       SELECT id, team_id, full_name, first_name, last_name, birth_date, id_number, school_join_date, rep_id_number,
@@ -386,10 +395,15 @@ async function getFullState(clientOrPool = pool) {
   ]);
 
   const regsByTourney = {};
+  const withdrawnByTourney = {};
   for (const r of regRes.rows) {
     const key = r.tournament_id;
     if (!regsByTourney[key]) regsByTourney[key] = [];
     regsByTourney[key].push('team-' + r.team_id);
+    if (r.status === 'withdrawn') {
+      if (!withdrawnByTourney[key]) withdrawnByTourney[key] = [];
+      withdrawnByTourney[key].push('team-' + r.team_id);
+    }
   }
 
   const teamsMapped = teamsRes.rows.map((tm) => ({
@@ -466,6 +480,7 @@ async function getFullState(clientOrPool = pool) {
       }
       const tidStr = 'tour-' + t.id;
       const tTeamIds = regsByTourney[t.id] || [];
+      const tWithdrawnIds = withdrawnByTourney[t.id] || [];
       return {
         id: tidStr,
         name: t.name,
@@ -479,7 +494,8 @@ async function getFullState(clientOrPool = pool) {
         refereeFee: t.referee_fee || '$20 USD',
         status: t.status,
         teamIds: tTeamIds,
-        standings: computeTournamentStandings(tidStr, tTeamIds, matchesMapped, teamsById, eventsMapped)
+        withdrawnTeamIds: tWithdrawnIds,
+        standings: computeTournamentStandings(tidStr, tTeamIds, matchesMapped, teamsById, eventsMapped, tWithdrawnIds)
       };
     }),
     teams: teamsMapped,
@@ -2381,6 +2397,11 @@ app.post('/api/tournaments/:tournamentId/toggle-enrollment', authenticateToken, 
       [tournamentId, teamId]
     );
     if (existing.rows.length > 0) {
+      if (req.user.role !== 'admin') {
+        return res.status(403).json({
+          error: 'Solo el Administrador / Organizador puede retirar un equipo del torneo.'
+        });
+      }
       await pool.query('DELETE FROM tournament_registrations WHERE tournament_id = $1 AND team_id = $2', [tournamentId, teamId]);
       await pool.query(
         "DELETE FROM club_payments WHERE tournament_id = $1 AND team_id = $2 AND match_id IS NULL AND status = 'unpaid'",
@@ -2410,6 +2431,96 @@ app.post('/api/tournaments/:tournamentId/toggle-enrollment', authenticateToken, 
     res.json({ message: 'Inscripción actualizada.', state });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tournaments/:tournamentId/teams/:teamId/withdraw', authenticateToken, authorizeRoles('admin'), async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const tournamentId = parseId(req.params.tournamentId);
+    const teamId = parseId(req.params.teamId);
+    const mode = String((req.body && req.body.mode) || '').trim().toUpperCase();
+    if (!tournamentId || !teamId) {
+      return res.status(400).json({ error: 'Torneo o equipo inválido.' });
+    }
+    if (mode !== 'VOID_ALL' && mode !== 'FORFEIT_REMAINING') {
+      return res.status(400).json({ error: 'Debes elegir una modalidad de retiro válida (VOID_ALL o FORFEIT_REMAINING).' });
+    }
+
+    await client.query('BEGIN');
+
+    const regCheck = await client.query(
+      'SELECT status FROM tournament_registrations WHERE tournament_id = $1 AND team_id = $2',
+      [tournamentId, teamId]
+    );
+    if (regCheck.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'El equipo no está inscrito en este torneo.' });
+    }
+
+    // 1. Marcar inscripción como RETIRADO sin borrado físico
+    await client.query(
+      "UPDATE tournament_registrations SET status = 'withdrawn', withdrawn_at = NOW() WHERE tournament_id = $1 AND team_id = $2",
+      [tournamentId, teamId]
+    );
+
+    if (mode === 'VOID_ALL') {
+      // Anular TODOS los partidos del equipo en el torneo (jugados y pendientes)
+      await client.query(
+        `UPDATE matches SET
+          status = 'voided',
+          clock_running = FALSE,
+          clock_started_at = NULL
+         WHERE tournament_id = $1 AND (home_team_id = $2 OR away_team_id = $2)`,
+        [tournamentId, teamId]
+      );
+    } else if (mode === 'FORFEIT_REMAINING') {
+      // Mantener los partidos ya finalizados y dar W.O. (3-0 a favor del rival) en los restantes
+      const pendingRes = await client.query(
+        `SELECT id, home_team_id, away_team_id
+         FROM matches
+         WHERE tournament_id = $1
+           AND (home_team_id = $2 OR away_team_id = $2)
+           AND status IN ('scheduled', 'live', 'suspended')`,
+        [tournamentId, teamId]
+      );
+      for (const mRow of pendingRes.rows) {
+        const oppId = mRow.home_team_id === teamId ? mRow.away_team_id : mRow.home_team_id;
+        const hScore = mRow.home_team_id === oppId ? 3 : 0;
+        const aScore = mRow.away_team_id === oppId ? 3 : 0;
+        await client.query(
+          `UPDATE matches SET
+            status = 'finished',
+            period = 'FIN',
+            home_score = $1,
+            away_score = $2,
+            forfeit_winner_id = $3,
+            clock_running = FALSE,
+            clock_started_at = NULL
+           WHERE id = $4`,
+          [hScore, aScore, oppId, mRow.id]
+        );
+      }
+    }
+
+    await client.query(
+      'INSERT INTO audit_logs (actor_email, actor_role, action_detail) VALUES ($1, $2, $3)',
+      [req.user.email, 'admin', `Retiro oficial de equipo #${teamId} del torneo #${tournamentId} (Modo: ${mode})`]
+    );
+
+    await client.query('COMMIT');
+    const state = await broadcastState();
+    res.json({
+      message: mode === 'VOID_ALL'
+        ? 'Equipo retirado y todos sus partidos fueron anulados.'
+        : 'Equipo retirado: partidos jugados conservados y W.O. (3-0) aplicado a los restantes.',
+      state
+    });
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
+    res.status(500).json({ error: err.message });
+  } finally {
+    client.release();
   }
 });
 

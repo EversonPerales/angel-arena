@@ -786,11 +786,16 @@
         function getStandings(tourneyId) {
             var t = findTournament(tourneyId);
             if (!t) return [];
+            var withdrawnMap = {};
+            var wList = t.withdrawnTeamIds || [];
+            for (var wIdx = 0; wIdx < wList.length; wIdx++) {
+                withdrawnMap[wList[wIdx]] = true;
+            }
             var regMatches = [];
             var regMatchIds = {};
             for (var mIdx = 0; mIdx < (db.matches || []).length; mIdx++) {
                 var mItem = db.matches[mIdx];
-                if (mItem.tournamentId === t.id && mItem.round !== 'Semifinal 1' && mItem.round !== 'Semifinal 2' && mItem.round !== 'GRAN FINAL') {
+                if (mItem.tournamentId === t.id && mItem.status !== 'voided' && mItem.round !== 'Semifinal 1' && mItem.round !== 'Semifinal 2' && mItem.round !== 'GRAN FINAL') {
                     regMatches.push(mItem);
                     regMatchIds[mItem.id] = true;
                 }
@@ -835,6 +840,7 @@
                     name: team.name,
                     shortName: team.shortName,
                     color: team.color,
+                    withdrawn: Boolean(withdrawnMap[tid]),
                     pj: pj, pg: pg, pe: pe, pp: pp, gf: gf, gc: gc,
                     dg: gf - gc,
                     pts: (pg * 3) + pe,
@@ -842,8 +848,11 @@
                 });
             }
 
-            // 1° PTS (mayor a menor), 2° DG (mayor a menor), 3° GF (mayor a menor)
+            // Equipos activos primero (retirados siempre al final), luego 1° PTS, 2° DG, 3° GF
             rows.sort(function(a, b) {
+                var aW = a.withdrawn ? 1 : 0;
+                var bW = b.withdrawn ? 1 : 0;
+                if (aW !== bW) return aW - bW;
                 if (b.pts !== a.pts) return b.pts - a.pts;
                 if (b.dg !== a.dg) return b.dg - a.dg;
                 return b.gf - a.gf;
@@ -856,6 +865,7 @@
                 var end = idx + 1;
                 while (
                     end < rows.length &&
+                    rows[end].withdrawn === rows[idx].withdrawn &&
                     rows[end].pts === rows[idx].pts &&
                     rows[end].dg === rows[idx].dg &&
                     rows[end].gf === rows[idx].gf
@@ -1308,6 +1318,9 @@
         }
 
         function renderMatchStatusBadgeHtml(m) {
+            if (m.status === 'voided') {
+                return '<span class="px-2 py-0.5 rounded font-bold bg-slate-800 text-slate-400 border border-slate-700">ANULADO</span>';
+            }
             if (m.status === 'live') {
                 var liveTime = formatClockMMSS(getMatchLiveElapsedSeconds(m));
                 return '<span data-live-badge="' + m.id + '" class="px-2 py-0.5 rounded font-bold bg-emerald-500/20 text-emerald-400">EN VIVO ' + liveTime + '</span>';
@@ -1318,7 +1331,7 @@
             if (m.status === 'finished') {
                 if (m.forfeitWinnerId) {
                     var ffTeam = findTeam(m.forfeitWinnerId);
-                    return '<span class="px-2 py-0.5 rounded font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">FORFEIT (' + ffTeam.shortName + ')</span>';
+                    return '<span class="px-2 py-0.5 rounded font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">FORFEIT (' + (ffTeam ? ffTeam.shortName : 'W.O.') + ')</span>';
                 }
                 if (m.homePenalties !== null && m.homePenalties !== undefined && m.awayPenalties !== null && m.awayPenalties !== undefined) {
                     return '<span class="px-2 py-0.5 rounded font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">FINAL PEN. (' + m.homePenalties + '-' + m.awayPenalties + ')</span>';
@@ -1329,6 +1342,7 @@
         }
 
         function renderMatchScoreTextHtml(m) {
+            if (m.status === 'voided') return 'ANULADO';
             if (m.status === 'scheduled') return 'VS';
             var scoreText = (m.homeScore || 0) + ' : ' + (m.awayScore || 0);
             if (m.homePenalties !== null && m.homePenalties !== undefined && m.awayPenalties !== null && m.awayPenalties !== undefined) {
@@ -1346,6 +1360,7 @@
 
             var home = findTeam(m.homeId);
             var away = findTeam(m.awayId);
+            if (!home || !away) return;
             var evHtml = '';
 
             for (var j = 0; j < db.events.length; j++) {
@@ -2351,18 +2366,19 @@
             for (var tIdx = 0; tIdx < db.tournaments.length; tIdx++) {
                 var tr = db.tournaments[tIdx];
                 var joined = (tr.teamIds.indexOf(club.id) !== -1);
+                var isWithdrawn = ((tr.withdrawnTeamIds || []).indexOf(club.id) !== -1);
                 var isMatchingCat = doesTeamMatchTournamentCategory(club, tr);
                 // Solo mostrar torneos que coincidan con la categoría del sub-equipo/equipo activo (o en los que ya esté inscrito)
                 if (!joined && !isMatchingCat) continue;
 
-                var cardHtml = '<div class="glass-panel p-5 border ' + (joined ? 'border-emerald-500/50' : 'border-slate-800') + ' space-y-3">' +
+                var cardHtml = '<div class="glass-panel p-5 border ' + (isWithdrawn ? 'border-rose-500/40 opacity-80' : joined ? 'border-emerald-500/50' : 'border-slate-800') + ' space-y-3">' +
                     '<div class="flex flex-wrap items-center justify-between gap-1.5">' +
                         '<div class="flex items-center gap-1.5">' +
                             '<span class="px-2.5 py-0.5 rounded bg-purple-500/20 text-purple-300 font-mono text-xs font-bold">' + tr.pitchSize + '</span>' +
                             '<span class="px-2.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-xs font-bold">' + (tr.category || 'Categoría Libre') + '</span>' +
                         '</div>' +
-                        '<span class="px-2.5 py-0.5 rounded font-bold text-xs ' + (joined ? 'bg-emerald-500 text-slate-950' : 'bg-slate-900 text-slate-400') + '">' +
-                            (joined ? '✓ CONECTADO / INSCRITO' : 'CONVOCATORIA ABIERTA') +
+                        '<span class="px-2.5 py-0.5 rounded font-bold text-xs ' + (isWithdrawn ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40' : joined ? 'bg-emerald-500 text-slate-950' : 'bg-slate-900 text-slate-400') + '">' +
+                            (isWithdrawn ? 'RETIRADO DEL TORNEO' : joined ? '✓ CONECTADO / INSCRITO' : 'CONVOCATORIA ABIERTA') +
                         '</span>' +
                     '</div>' +
                     '<h3 class="text-lg font-black text-white m-0">' + tr.name + '</h3>' +
@@ -2375,8 +2391,7 @@
                     '<div class="pt-2 flex flex-wrap gap-2">' +
                         (joined
                             ? '<button onclick="activeTourneyId=\'' + tr.id + '\'; clubSection=\'calendar\'; renderViewport();" class="flex-1 py-2 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-xs font-extrabold cursor-pointer">Ver Partidos</button>' +
-                              '<button onclick="activeTourneyId=\'' + tr.id + '\'; clubSection=\'standings\'; renderViewport();" class="flex-1 py-2 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-extrabold cursor-pointer">Ver Posiciones</button>' +
-                              '<button onclick="toggleClubInTournament(\'' + tr.id + '\')" class="w-full py-2 rounded-xl bg-rose-500/15 text-rose-300 border border-rose-500/30 text-xs font-bold cursor-pointer">Retirar Inscripción</button>'
+                              '<button onclick="activeTourneyId=\'' + tr.id + '\'; clubSection=\'standings\'; renderViewport();" class="flex-1 py-2 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-extrabold cursor-pointer">Ver Posiciones</button>'
                             : '<button onclick="toggleClubInTournament(\'' + tr.id + '\')" class="btn-primary-gradient w-full py-2.5 text-xs font-black">Inscribir a ' + club.name + ' en este Torneo</button>'
                         ) +
                     '</div>' +
@@ -2429,6 +2444,7 @@
                 var tour = findTournament(m.tournamentId);
                 var h = findTeam(m.homeId);
                 var a = findTeam(m.awayId);
+                if (!h || !a) continue;
 
                 var card = '<div onclick="openMatchReportModal(\'' + m.id + '\')" class="glass-panel p-4 border ' + (m.status === 'suspended' ? 'border-rose-500/50' : isMyMatch ? 'border-emerald-500/40' : 'border-slate-800') + ' hover:border-emerald-400 cursor-pointer space-y-2.5">' +
                     '<div class="flex items-center justify-between text-[10px] font-mono">' +
@@ -2449,7 +2465,7 @@
 
                 if (isMyMatch && (m.status === 'scheduled' || m.status === 'live' || m.status === 'suspended')) {
                     myNextHtml += card;
-                } else if (isMyMatch && m.status === 'finished') {
+                } else if (isMyMatch && (m.status === 'finished' || m.status === 'voided')) {
                     myFinishedHtml += card;
                 } else {
                     otherTourneyMatchesHtml += card;
@@ -3356,7 +3372,7 @@
             }
             if (!person) return;
 
-            var club = findTeam(person.teamId);
+            var club = findTeam(person.teamId) || { name: 'Club', shortName: 'CLB', color: '#10B981' };
             var photoSrc = isPlayer ? getPlayerAvatarUrl(person, club) : getPlayerAvatarUrl({ name: person.name || person.firstName }, club);
             var roleBadge = isPlayer ? ('JUGADOR OFICIAL • #' + person.number + ' (' + person.pos + ')') : ('CUERPO TÉCNICO • ' + person.roleTitle.toUpperCase());
             var idText = person.idNumber || 'MENOR ACREDITADO';
@@ -3460,7 +3476,7 @@
                 '</div>';
             }
 
-            var club = findTeam(person.teamId);
+            var club = findTeam(person.teamId) || { name: 'Club', shortName: 'CLB', color: '#10B981' };
             var photoSrc = isPlayer ? getPlayerAvatarUrl(person, club) : getPlayerAvatarUrl({ name: person.name || person.firstName }, club);
             var suspended = isPlayer && isPlayerSuspended(person);
             var docRej = (person.docStatus === 'rejected');
@@ -5240,21 +5256,20 @@
 
         function toggleClubInTournament(tourneyId) {
             var t = findTournament(tourneyId);
+            if (!t) return;
             var club = getActiveClubTeam();
             var clubId = club ? club.id : db.currentUser.teamId;
             var idx = t.teamIds.indexOf(clubId);
             if (idx === -1) {
                 t.teamIds.push(clubId);
                 ensureLocalEnrollmentDebt(t, clubId);
-                notify('' + (club ? club.name : 'Tu equipo') + ' se unió a ' + t.name + '. Se generó tu deuda de inscripción en "Pagos".');
+                saveDB();
+                renderViewport();
+                apiRequest('POST', '/api/tournaments/' + tourneyId + '/toggle-enrollment', { teamId: clubId });
+                notify((club ? club.name : 'Tu equipo') + ' se unió a ' + t.name + '. Se generó tu deuda de inscripción en "Pagos".');
             } else {
-                t.teamIds.splice(idx, 1);
-                removeLocalUnpaidEnrollmentDebt(t.id, clubId);
-                notify('' + (club ? club.name : 'Tu equipo') + ' se retiró del torneo');
+                notify('Solo el Administrador / Organizador puede retirar a un equipo del torneo.');
             }
-            saveDB();
-            renderViewport();
-            apiRequest('POST', '/api/tournaments/' + tourneyId + '/toggle-enrollment', { teamId: clubId });
         }
 
         // =========================================================================
@@ -5289,7 +5304,7 @@
             for (var i = 0; i < db.matches.length; i++) {
                 var m = db.matches[i];
                 if (m.tournamentId === activeTourneyId) {
-                    if (refFilter === 'all' || m.status === refFilter) {
+                    if ((refFilter === 'all' && m.status !== 'voided') || m.status === refFilter) {
                         tMatches.push(m);
                     }
                 }
@@ -5325,6 +5340,13 @@
             }
 
             var controlHtml = '';
+            if (activeMatch) {
+                var homeTeam = findTeam(activeMatch.homeId);
+                var awayTeam = findTeam(activeMatch.awayId);
+                if (!homeTeam || !awayTeam) {
+                    activeMatch = null;
+                }
+            }
             if (activeMatch) {
                 var homeTeam = findTeam(activeMatch.homeId);
                 var awayTeam = findTeam(activeMatch.awayId);
@@ -5793,6 +5815,7 @@
             if (!m) return;
             var home = findTeam(m.homeId);
             var away = findTeam(m.awayId);
+            if (!home || !away) return;
 
             if (!Array.isArray(m.penaltiesLog)) m.penaltiesLog = [];
             if (m.homePenalties === null || m.homePenalties === undefined) m.homePenalties = 0;
@@ -6135,6 +6158,7 @@
             if (!m) return;
             var home = findTeam(m.homeId);
             var away = findTeam(m.awayId);
+            if (!home || !away) return;
 
             function buildTeamCheckRows(teamId) {
                 var htmlRows = '';
@@ -6199,18 +6223,28 @@
             for (var i = 0; i < db.tournaments.length; i++) {
                 var t = db.tournaments[i];
                 var clubTags = '';
+                var withdrawnList = t.withdrawnTeamIds || [];
                 for (var j = 0; j < db.teams.length; j++) {
                     var c = db.teams[j];
                     var isEnrolled = (t.teamIds.indexOf(c.id) !== -1);
+                    var isWithdrawn = (withdrawnList.indexOf(c.id) !== -1);
                     // Solo los equipos creados dentro de cada club (parentTeamId != null) compiten en torneos
                     if (!isEnrolled && !c.parentTeamId) continue;
                     if (!isEnrolled && !doesTeamMatchTournamentCategory(c, t)) continue;
-                    clubTags += '<button onclick="toggleAdminClubInTourney(\'' + t.id + '\', \'' + c.id + '\')" class="px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer transition ' +
-                        (isEnrolled
-                            ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200') + '">' +
-                        (isEnrolled ? '✓ ' : '+ ') + c.name + ' <span class="text-[10px] opacity-75">(' + (c.category || 'Libre') + ')</span>' +
-                    '</button>';
+                    if (isWithdrawn) {
+                        clubTags += '<span class="px-2.5 py-1 rounded-lg border border-rose-500/40 bg-rose-500/15 text-rose-300 text-xs font-bold inline-flex items-center gap-1">' +
+                            '<span class="px-1.5 py-0.2 rounded bg-rose-500 text-slate-950 text-[9px] font-black uppercase">Retirado</span> ' + c.name +
+                        '</span>';
+                    } else if (isEnrolled) {
+                        clubTags += '<div class="inline-flex items-center rounded-lg border border-emerald-500/50 bg-emerald-500/20 text-emerald-300 text-xs font-bold overflow-hidden">' +
+                            '<span class="px-2.5 py-1">✓ ' + c.name + ' <span class="text-[10px] opacity-75">(' + (c.category || 'Libre') + ')</span></span>' +
+                            '<button onclick="openWithdrawTeamModal(\'' + t.id + '\', \'' + c.id + '\')" class="px-2 py-1 bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 border-l border-rose-500/30 text-[10px] font-black cursor-pointer border-0" title="Retirar equipo del torneo">Retirar equipo</button>' +
+                        '</div>';
+                    } else {
+                        clubTags += '<button onclick="toggleAdminClubInTourney(\'' + t.id + '\', \'' + c.id + '\')" class="px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer transition bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200">' +
+                            '+ ' + c.name + ' <span class="text-[10px] opacity-75">(' + (c.category || 'Libre') + ')</span>' +
+                        '</button>';
+                    }
                 }
 
                 var tMatchCount = 0;
@@ -7406,7 +7440,7 @@
                             : '<span class="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/40 text-[10px] font-black">DEUDA POR PAGAR</span>';
 
                 rows += '<tr class="border-b border-slate-800/70 ' + (py.status === 'unpaid' ? 'bg-rose-500/5' : '') + '">' +
-                    '<td class="py-3 pl-2 font-bold text-white">' + club.name + '</td>' +
+                    '<td class="py-3 pl-2 font-bold text-white">' + (club ? club.name : 'Equipo') + '</td>' +
                     '<td class="py-3 text-xs text-slate-200">' + py.concept + '<div class="text-[10px] text-slate-400">' + (tr ? tr.name : '') + ' • ' + (py.date || '') + '</div></td>' +
                     '<td class="py-3 font-mono font-black text-emerald-400">' + py.amount + '</td>' +
                     '<td class="py-3 text-xs text-slate-300">' + (py.method || 'Por pagar') + (py.reference && py.reference !== 'Sin comprobante' ? ' <span class="font-mono text-cyan-300">(' + py.reference + ')</span>' : '') + '</td>' +
@@ -7555,14 +7589,14 @@
                     '<div class="flex items-center justify-between text-xs font-bold text-white">' +
                         '<span>' + h.name + '</span>' +
                         '<span class="font-mono text-sm text-emerald-400">' +
-                            (matchObj.status === 'scheduled' ? '—' : matchObj.homeScore) +
+                            ((matchObj.status === 'scheduled' || matchObj.status === 'voided') ? '—' : matchObj.homeScore) +
                             (hasPen ? ' <span class="text-[10px] text-purple-300">(' + matchObj.homePenalties + ')</span>' : '') +
                         '</span>' +
                     '</div>' +
                     '<div class="flex items-center justify-between text-xs font-bold text-white">' +
                         '<span>' + a.name + '</span>' +
                         '<span class="font-mono text-sm text-emerald-400">' +
-                            (matchObj.status === 'scheduled' ? '—' : matchObj.awayScore) +
+                            ((matchObj.status === 'scheduled' || matchObj.status === 'voided') ? '—' : matchObj.awayScore) +
                             (hasPen ? ' <span class="text-[10px] text-purple-300">(' + matchObj.awayPenalties + ')</span>' : '') +
                         '</span>' +
                     '</div>' +
@@ -7702,6 +7736,7 @@
             for (var sIdx = 0; sIdx < Math.min(scorers.length, 8); sIdx++) {
                 var sc = scorers[sIdx];
                 var cl = findTeam(sc.player.teamId);
+                if (!cl) continue;
                 scorerRows += '<div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between gap-2 text-xs">' +
                     '<div class="flex items-center gap-2.5">' +
                         '<span class="font-mono font-black text-amber-400 w-4">' + (sIdx + 1) + '°</span>' +
@@ -7722,6 +7757,7 @@
             for (var gIdx = 0; gIdx < goalkeepersList.length; gIdx++) {
                 var gkItem = goalkeepersList[gIdx];
                 var gkClub = findTeam(gkItem.player.teamId);
+                if (!gkClub) continue;
                 var isLeader = (gIdx === 0 && gkItem.pj > 0);
                 gkRows += '<div class="p-2.5 rounded-xl bg-slate-900 border ' + (isLeader ? 'border-amber-500/50' : 'border-slate-800') + ' flex items-center justify-between gap-2 text-xs">' +
                     '<div class="flex items-center gap-2.5">' +
@@ -7745,6 +7781,7 @@
             for (var cIdx = 0; cIdx < cardsList.length; cIdx++) {
                 var item = cardsList[cIdx];
                 var club = findTeam(item.player.teamId);
+                if (!club) continue;
                 var susp = item.reds > 0 || (item.yellows > 0 && item.yellows % 3 === 0) || item.player.status === 'Suspendido';
                 discRows += '<div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between gap-2 text-xs">' +
                     '<div class="flex items-center gap-2.5">' +
@@ -7998,7 +8035,8 @@
                     var item = rMatches[j];
                     var h = findTeam(item.homeId);
                     var a = findTeam(item.awayId);
-                    cards += '<div onclick="openMatchReportModal(\'' + item.id + '\')" class="glass-panel p-4 border ' + (item.status === 'suspended' ? 'border-rose-500/50' : 'border-slate-800') + ' hover:border-emerald-500/40 cursor-pointer space-y-2.5">' +
+                    if (!h || !a) continue;
+                    cards += '<div onclick="openMatchReportModal(\'' + item.id + '\')" class="glass-panel p-4 border ' + (item.status === 'suspended' ? 'border-rose-500/50' : (item.status === 'voided' ? 'border-slate-800/60 opacity-65' : 'border-slate-800')) + ' hover:border-emerald-500/40 cursor-pointer space-y-2.5">' +
                         '<div class="flex items-center justify-between text-[11px] font-mono">' +
                             '<span class="text-cyan-400 font-bold">' + item.date + ' • ' + item.pitch + '</span>' +
                             renderMatchStatusBadgeHtml(item) +
@@ -8019,8 +8057,8 @@
                             : '') +
                         '<div class="flex items-center justify-between pt-1">' +
                             (db.currentUser && db.currentUser.role === 'admin'
-                                ? (item.status === 'finished'
-                                    ? '<span class="px-2.5 py-1 rounded-lg bg-slate-900/80 text-slate-400 border border-slate-700/60 text-[11px] font-bold">Finalizado</span>'
+                                ? (item.status === 'finished' || item.status === 'voided'
+                                    ? '<span class="px-2.5 py-1 rounded-lg bg-slate-900/80 text-slate-400 border border-slate-700/60 text-[11px] font-bold">' + (item.status === 'voided' ? 'Anulado' : 'Finalizado') + '</span>'
                                     : '<button onclick="event.stopPropagation(); openEditMatchScheduleModal(\'' + item.id + '\')" class="px-2.5 py-1 rounded-lg ' + (item.status === 'suspended' ? 'bg-amber-500 text-slate-950 font-black' : 'bg-slate-900 hover:bg-slate-800 text-amber-300 border border-amber-500/40 font-bold') + ' text-[11px] cursor-pointer">' + (item.status === 'suspended' ? 'Reprogramar Fecha / Hora' : 'Editar Fecha / Cancha') + '</button>')
                                 : '<span></span>') +
                             '<div class="text-[11px] text-emerald-400 font-bold text-right">Ver Acta / Eventos →</div>' +
@@ -8045,17 +8083,21 @@
             var trs = '';
             for (var i = 0; i < rows.length; i++) {
                 var r = rows[i];
-                trs += '<tr class="border-b border-slate-800/70 hover:bg-slate-900/40">' +
-                    '<td class="py-3 pl-2 pr-1.5 font-mono font-bold text-emerald-400 whitespace-nowrap">' + (i + 1) + '</td>' +
-                    '<td class="py-3 pr-2 font-bold text-white whitespace-nowrap">' + r.name + '</td>' +
+                var isWithdrawn = r.status === 'withdrawn';
+                trs += '<tr class="border-b border-slate-800/70 ' + (isWithdrawn ? 'opacity-60 bg-slate-950/40 text-slate-400' : 'hover:bg-slate-900/40') + '">' +
+                    '<td class="py-3 pl-2 pr-1.5 font-mono font-bold ' + (isWithdrawn ? 'text-slate-500' : 'text-emerald-400') + ' whitespace-nowrap">' + (i + 1) + '</td>' +
+                    '<td class="py-3 pr-2 font-bold ' + (isWithdrawn ? 'text-slate-400' : 'text-white') + ' whitespace-nowrap">' +
+                        r.name +
+                        (isWithdrawn ? '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400 border border-rose-500/40 text-[9px] font-black uppercase">Retirado</span>' : '') +
+                    '</td>' +
                     '<td class="py-3 px-1.5 text-center font-mono whitespace-nowrap">' + r.pj + '</td>' +
                     '<td class="py-3 px-1.5 text-center font-mono whitespace-nowrap">' + r.pg + '</td>' +
                     '<td class="py-3 px-1.5 text-center font-mono whitespace-nowrap">' + r.pe + '</td>' +
                     '<td class="py-3 px-1.5 text-center font-mono whitespace-nowrap">' + r.pp + '</td>' +
-                    '<td class="py-3 px-1.5 text-center font-mono text-cyan-300 whitespace-nowrap">' + r.gf + '</td>' +
-                    '<td class="py-3 px-1.5 text-center font-mono text-rose-300 whitespace-nowrap">' + r.gc + '</td>' +
-                    '<td class="py-3 px-1.5 text-center font-mono text-emerald-400 whitespace-nowrap">' + (r.dg > 0 ? ('+' + r.dg) : r.dg) + '</td>' +
-                    '<td class="py-3 pl-1.5 pr-2 text-right font-mono font-black text-white whitespace-nowrap">' + r.pts + '</td>' +
+                    '<td class="py-3 px-1.5 text-center font-mono ' + (isWithdrawn ? 'text-slate-400' : 'text-cyan-300') + ' whitespace-nowrap">' + r.gf + '</td>' +
+                    '<td class="py-3 px-1.5 text-center font-mono ' + (isWithdrawn ? 'text-slate-400' : 'text-rose-300') + ' whitespace-nowrap">' + r.gc + '</td>' +
+                    '<td class="py-3 px-1.5 text-center font-mono ' + (isWithdrawn ? 'text-slate-400' : 'text-emerald-400') + ' whitespace-nowrap">' + (r.dg > 0 ? ('+' + r.dg) : r.dg) + '</td>' +
+                    '<td class="py-3 pl-1.5 pr-2 text-right font-mono font-black ' + (isWithdrawn ? 'text-slate-400' : 'text-white') + ' whitespace-nowrap">' + r.pts + '</td>' +
                 '</tr>';
             }
             if (!trs) {
@@ -8309,29 +8351,37 @@
                 triggerRouteLoader(currentRoute);
             }
 
-            if (activeVerifyTarget && activeVerifyTarget.id) {
-                vp.innerHTML = '<div class="' + (routeChanged ? 'view-transition-enter' : '') + '">' + renderQrVerificationDashboard() + '</div>';
-                return;
-            }
+            try {
+                if (activeVerifyTarget && activeVerifyTarget.id) {
+                    vp.innerHTML = '<div class="' + (routeChanged ? 'view-transition-enter' : '') + '">' + renderQrVerificationDashboard() + '</div>';
+                    return;
+                }
 
-            if (!db.currentUser) {
-                vp.innerHTML = '<div class="view-transition-enter flex-1 flex flex-col">' + initialLoginHtml + '</div>';
-                return;
-            }
+                if (!db.currentUser) {
+                    vp.innerHTML = '<div class="view-transition-enter flex-1 flex flex-col">' + initialLoginHtml + '</div>';
+                    return;
+                }
 
-            var contentHtml = '';
-            if (db.currentUser.role === 'club') {
-                contentHtml = renderClubDashboard();
-            } else if (db.currentUser.role === 'referee') {
-                contentHtml = renderRefereeDashboard();
-            } else if (db.currentUser.role === 'admin') {
-                contentHtml = renderOrganizerDashboard();
-            } else {
-                contentHtml = renderSpectatorDashboard();
-            }
+                var contentHtml = '';
+                if (db.currentUser.role === 'club') {
+                    contentHtml = renderClubDashboard();
+                } else if (db.currentUser.role === 'referee') {
+                    contentHtml = renderRefereeDashboard();
+                } else if (db.currentUser.role === 'admin') {
+                    contentHtml = renderOrganizerDashboard();
+                } else {
+                    contentHtml = renderSpectatorDashboard();
+                }
 
-            vp.innerHTML = '<div class="' + (routeChanged ? 'view-transition-enter' : '') + '">' + contentHtml + '</div>';
-            refreshLucideIcons();
+                vp.innerHTML = '<div class="' + (routeChanged ? 'view-transition-enter' : '') + '">' + contentHtml + '</div>';
+                refreshLucideIcons();
+            } catch (err) {
+                console.error('Error renderViewport:', err);
+                vp.innerHTML = '<div class="glass-panel p-6 m-4 border border-rose-500/40 text-center space-y-2">' +
+                    '<div class="text-sm font-black text-rose-400">Error al renderizar la vista</div>' +
+                    '<div class="text-xs text-slate-300">' + (err && err.message ? err.message : 'Error inesperado') + '</div>' +
+                '</div>';
+            }
         }
 
         // Hidratar al cargar, leer ruta de la barra de direcciones y conectar con PostgreSQL + Socket.IO

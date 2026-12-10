@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS tournaments (
 CREATE TABLE IF NOT EXISTS tournament_registrations (
     tournament_id INTEGER REFERENCES tournaments(id) ON DELETE CASCADE,
     team_id INTEGER REFERENCES teams(id) ON DELETE CASCADE,
-    status VARCHAR(20) DEFAULT 'approved' CHECK (status IN ('pending', 'approved', 'rejected')),
+    status VARCHAR(20) DEFAULT 'approved' CHECK (status IN ('pending', 'approved', 'rejected', 'withdrawn')),
+    withdrawn_at TIMESTAMP DEFAULT NULL,
     registered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (tournament_id, team_id)
 );
@@ -114,7 +115,7 @@ CREATE TABLE IF NOT EXISTS matches (
     away_team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
     home_score INTEGER DEFAULT 0,
     away_score INTEGER DEFAULT 0,
-    status VARCHAR(20) DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'live', 'finished', 'suspended')),
+    status VARCHAR(20) DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'live', 'finished', 'suspended', 'voided')),
     period VARCHAR(10) DEFAULT '1T',
     current_minute INTEGER DEFAULT 0,
     clock_running BOOLEAN DEFAULT FALSE,
