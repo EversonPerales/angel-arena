@@ -243,6 +243,117 @@ async function initDatabase() {
   console.error('No se pudo inicializar PostgreSQL tras varios intentos.');
 }
 
+function computeTournamentStandings(tourneyIdStr, teamIds, matchesList, teamsById, eventsList) {
+  const playoffRounds = new Set(['Semifinal 1', 'Semifinal 2', 'GRAN FINAL']);
+  const regMatches = (matchesList || []).filter(
+    (m) => m.tournamentId === tourneyIdStr && !playoffRounds.has(m.round)
+  );
+  const regMatchIds = new Set(regMatches.map((m) => m.id));
+
+  const fairPlayByTeam = {};
+  for (const ev of eventsList || []) {
+    if (!regMatchIds.has(ev.matchId)) continue;
+    if (ev.type === 'yellow') {
+      fairPlayByTeam[ev.teamId] = (fairPlayByTeam[ev.teamId] || 0) + 1;
+    } else if (ev.type === 'red') {
+      fairPlayByTeam[ev.teamId] = (fairPlayByTeam[ev.teamId] || 0) + 3;
+    }
+  }
+
+  const rows = [];
+  for (const tid of teamIds || []) {
+    const team = teamsById[tid];
+    if (!team) continue;
+    let pj = 0, pg = 0, pe = 0, pp = 0, gf = 0, gc = 0;
+
+    for (const m of regMatches) {
+      if (m.status !== 'finished' && m.status !== 'live') continue;
+      if (m.homeId !== tid && m.awayId !== tid) continue;
+      pj++;
+      const isHome = m.homeId === tid;
+      const sFor = isHome ? (m.homeScore || 0) : (m.awayScore || 0);
+      const sAgainst = isHome ? (m.awayScore || 0) : (m.homeScore || 0);
+      gf += sFor;
+      gc += sAgainst;
+      if (sFor > sAgainst) pg++;
+      else if (sFor < sAgainst) pp++;
+      else pe++;
+    }
+
+    rows.push({
+      teamId: tid,
+      name: team.name,
+      shortName: team.shortName,
+      color: team.color,
+      pj,
+      pg,
+      pe,
+      pp,
+      gf,
+      gc,
+      dg: gf - gc,
+      pts: pg * 3 + pe,
+      fairPlay: fairPlayByTeam[tid] || 0
+    });
+  }
+
+  // Orden base: 1° PTS (mayor a menor), 2° DG (mayor a menor), 3° GF (mayor a menor)
+  rows.sort((a, b) => {
+    if (b.pts !== a.pts) return b.pts - a.pts;
+    if (b.dg !== a.dg) return b.dg - a.dg;
+    return b.gf - a.gf;
+  });
+
+  // Desempate por grupos (2 o más equipos) usando mini-tabla H2H -> Fair Play -> Alfabético
+  const resolved = [];
+  let idx = 0;
+  while (idx < rows.length) {
+    let end = idx + 1;
+    while (
+      end < rows.length &&
+      rows[end].pts === rows[idx].pts &&
+      rows[end].dg === rows[idx].dg &&
+      rows[end].gf === rows[idx].gf
+    ) {
+      end++;
+    }
+    const group = rows.slice(idx, end);
+    if (group.length > 1) {
+      const tiedSet = new Set(group.map((g) => g.teamId));
+      const h2h = {};
+      for (const tid of tiedSet) h2h[tid] = { pts: 0, dg: 0 };
+
+      for (const m of regMatches) {
+        if (m.status !== 'finished') continue;
+        if (!tiedSet.has(m.homeId) || !tiedSet.has(m.awayId)) continue;
+        const hs = m.homeScore || 0;
+        const as = m.awayScore || 0;
+        h2h[m.homeId].dg += hs - as;
+        h2h[m.awayId].dg += as - hs;
+        if (hs > as) h2h[m.homeId].pts += 3;
+        else if (as > hs) h2h[m.awayId].pts += 3;
+        else {
+          h2h[m.homeId].pts += 1;
+          h2h[m.awayId].pts += 1;
+        }
+      }
+
+      group.sort((a, b) => {
+        const h2hPtsDiff = h2h[b.teamId].pts - h2h[a.teamId].pts;
+        if (h2hPtsDiff !== 0) return h2hPtsDiff;
+        const h2hDgDiff = h2h[b.teamId].dg - h2h[a.teamId].dg;
+        if (h2hDgDiff !== 0) return h2hDgDiff;
+        if (a.fairPlay !== b.fairPlay) return a.fairPlay - b.fairPlay;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'es', { sensitivity: 'base' });
+      });
+    }
+    for (const item of group) resolved.push(item);
+    idx = end;
+  }
+
+  return resolved;
+}
+
 async function getFullState(clientOrPool = pool) {
   const [tournamentsRes, regRes, teamsRes, playersRes, staffRes, paymentsRes, matchesRes, eventsRes, refsRes] = await Promise.all([
     clientOrPool.query('SELECT * FROM tournaments ORDER BY id DESC'),
@@ -281,6 +392,66 @@ async function getFullState(clientOrPool = pool) {
     regsByTourney[key].push('team-' + r.team_id);
   }
 
+  const teamsMapped = teamsRes.rows.map((tm) => ({
+    id: 'team-' + tm.id,
+    parentTeamId: tm.parent_team_id ? 'team-' + tm.parent_team_id : null,
+    category: tm.category_label || 'Categoría Libre',
+    name: tm.name,
+    shortName: tm.short_name || tm.name.substring(0, 3).toUpperCase(),
+    coach: tm.coach_name,
+    email: tm.owner_email || '',
+    color: tm.primary_color || '#10B981',
+    logoUrl: tm.logo_url || null,
+    pitchMode: tm.pitch_mode || '5v5',
+    formation: tm.formation || (tm.pitch_mode === '11v11' ? '4-3-3' : tm.pitch_mode === '7v7' ? '2-3-1' : '1-2-1')
+  }));
+  const teamsById = {};
+  for (const tm of teamsMapped) teamsById[tm.id] = tm;
+
+  const matchesMapped = matchesRes.rows.map((m) => {
+    let parsedPenLog = [];
+    if (m.penalties_log) {
+      try {
+        parsedPenLog = JSON.parse(m.penalties_log);
+      } catch (e) {
+        parsedPenLog = [];
+      }
+    }
+    return {
+      id: 'm-' + m.id,
+      tournamentId: 'tour-' + m.tournament_id,
+      round: m.round_name,
+      homeId: 'team-' + m.home_team_id,
+      awayId: 'team-' + m.away_team_id,
+      homeScore: m.home_score,
+      awayScore: m.away_score,
+      status: m.status,
+      period: m.period || '1T',
+      minute: m.current_minute || 0,
+      clockRunning: Boolean(m.clock_running),
+      clockStartedAt: m.clock_started_at ? Number(m.clock_started_at) : null,
+      clockElapsedSec: m.clock_elapsed_sec ? Number(m.clock_elapsed_sec) : 0,
+      date: m.match_date,
+      pitch: m.pitch_name,
+      mvpPlayerId: m.mvp_player_id ? 'p-' + m.mvp_player_id : null,
+      suspensionReason: m.suspension_reason || null,
+      forfeitWinnerId: m.forfeit_winner_id ? 'team-' + m.forfeit_winner_id : null,
+      homePenalties: m.home_penalties !== null && m.home_penalties !== undefined ? Number(m.home_penalties) : null,
+      awayPenalties: m.away_penalties !== null && m.away_penalties !== undefined ? Number(m.away_penalties) : null,
+      penaltiesLog: Array.isArray(parsedPenLog) ? parsedPenLog : []
+    };
+  });
+
+  const eventsMapped = eventsRes.rows.map((ev) => ({
+    id: 'ev-' + ev.id,
+    matchId: 'm-' + ev.match_id,
+    teamId: 'team-' + ev.team_id,
+    playerId: 'p-' + ev.player_id,
+    concededPlayerId: ev.conceded_player_id ? 'p-' + ev.conceded_player_id : null,
+    type: ev.event_type,
+    minute: ev.minute
+  }));
+
   return {
     referees: refsRes.rows.map((rf) => ({
       id: 'ref-' + rf.id,
@@ -293,8 +464,10 @@ async function getFullState(clientOrPool = pool) {
         const mFmt = String(t.format).match(/\(([^)]+)\)/);
         if (mFmt) inferredCat = mFmt[1];
       }
+      const tidStr = 'tour-' + t.id;
+      const tTeamIds = regsByTourney[t.id] || [];
       return {
-        id: 'tour-' + t.id,
+        id: tidStr,
         name: t.name,
         pitchSize: t.pitch_size,
         category: inferredCat || 'Categoría Libre',
@@ -305,22 +478,11 @@ async function getFullState(clientOrPool = pool) {
         registrationFee: t.registration_fee || '$150 USD',
         refereeFee: t.referee_fee || '$20 USD',
         status: t.status,
-        teamIds: regsByTourney[t.id] || []
+        teamIds: tTeamIds,
+        standings: computeTournamentStandings(tidStr, tTeamIds, matchesMapped, teamsById, eventsMapped)
       };
     }),
-    teams: teamsRes.rows.map((tm) => ({
-      id: 'team-' + tm.id,
-      parentTeamId: tm.parent_team_id ? 'team-' + tm.parent_team_id : null,
-      category: tm.category_label || 'Categoría Libre',
-      name: tm.name,
-      shortName: tm.short_name || tm.name.substring(0, 3).toUpperCase(),
-      coach: tm.coach_name,
-      email: tm.owner_email || '',
-      color: tm.primary_color || '#10B981',
-      logoUrl: tm.logo_url || null,
-      pitchMode: tm.pitch_mode || '5v5',
-      formation: tm.formation || (tm.pitch_mode === '11v11' ? '4-3-3' : tm.pitch_mode === '7v7' ? '2-3-1' : '1-2-1')
-    })),
+    teams: teamsMapped,
     players: playersRes.rows.map((p) => {
       const parts = (p.full_name || '').split(' ');
       return {
@@ -376,48 +538,8 @@ async function getFullState(clientOrPool = pool) {
       hasReceiptDoc: Boolean(py.has_receipt_doc),
       status: py.status || 'unpaid'
     })),
-    matches: matchesRes.rows.map((m) => {
-      let parsedPenLog = [];
-      if (m.penalties_log) {
-        try {
-          parsedPenLog = JSON.parse(m.penalties_log);
-        } catch (e) {
-          parsedPenLog = [];
-        }
-      }
-      return {
-        id: 'm-' + m.id,
-        tournamentId: 'tour-' + m.tournament_id,
-        round: m.round_name,
-        homeId: 'team-' + m.home_team_id,
-        awayId: 'team-' + m.away_team_id,
-        homeScore: m.home_score,
-        awayScore: m.away_score,
-        status: m.status,
-        period: m.period || '1T',
-        minute: m.current_minute || 0,
-        clockRunning: Boolean(m.clock_running),
-        clockStartedAt: m.clock_started_at ? Number(m.clock_started_at) : null,
-        clockElapsedSec: m.clock_elapsed_sec ? Number(m.clock_elapsed_sec) : 0,
-        date: m.match_date,
-        pitch: m.pitch_name,
-        mvpPlayerId: m.mvp_player_id ? 'p-' + m.mvp_player_id : null,
-        suspensionReason: m.suspension_reason || null,
-        forfeitWinnerId: m.forfeit_winner_id ? 'team-' + m.forfeit_winner_id : null,
-        homePenalties: m.home_penalties !== null && m.home_penalties !== undefined ? Number(m.home_penalties) : null,
-        awayPenalties: m.away_penalties !== null && m.away_penalties !== undefined ? Number(m.away_penalties) : null,
-        penaltiesLog: Array.isArray(parsedPenLog) ? parsedPenLog : []
-      };
-    }),
-    events: eventsRes.rows.map((ev) => ({
-      id: 'ev-' + ev.id,
-      matchId: 'm-' + ev.match_id,
-      teamId: 'team-' + ev.team_id,
-      playerId: 'p-' + ev.player_id,
-      concededPlayerId: ev.conceded_player_id ? 'p-' + ev.conceded_player_id : null,
-      type: ev.event_type,
-      minute: ev.minute
-    }))
+    matches: matchesMapped,
+    events: eventsMapped
   };
 }
 
@@ -645,6 +767,20 @@ app.get('/api/payments/:paymentId/receipt', authenticateToken, authorizeRoles('a
       if (!authTeamId) return res.status(403).json({ error: 'No tienes permisos para ver comprobantes de otro club.' });
     }
     res.json({ receiptDoc: r.rows[0].receipt_doc || null });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/tournaments/:tournamentId/standings', async (req, res) => {
+  if (!dbReady) return res.status(503).json({ error: 'Base de datos no disponible' });
+  try {
+    const tId = parseId(req.params.tournamentId);
+    if (!tId) return res.status(400).json({ error: 'ID de torneo inválido.' });
+    const entry = await getCachedState(false);
+    const tourney = (entry.fullState.tournaments || []).find((t) => t.id === 'tour-' + tId);
+    if (!tourney) return res.status(404).json({ error: 'Torneo no encontrado.' });
+    res.json({ tournamentId: tourney.id, standings: tourney.standings || [] });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

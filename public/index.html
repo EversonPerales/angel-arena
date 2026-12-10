@@ -786,20 +786,37 @@
         function getStandings(tourneyId) {
             var t = findTournament(tourneyId);
             if (!t) return [];
-            var rows = [];
+            var regMatches = [];
+            var regMatchIds = {};
+            for (var mIdx = 0; mIdx < (db.matches || []).length; mIdx++) {
+                var mItem = db.matches[mIdx];
+                if (mItem.tournamentId === t.id && mItem.round !== 'Semifinal 1' && mItem.round !== 'Semifinal 2' && mItem.round !== 'GRAN FINAL') {
+                    regMatches.push(mItem);
+                    regMatchIds[mItem.id] = true;
+                }
+            }
 
-            for (var i = 0; i < t.teamIds.length; i++) {
+            var fairPlayByTeam = {};
+            for (var eIdx = 0; eIdx < (db.events || []).length; eIdx++) {
+                var ev = db.events[eIdx];
+                if (!regMatchIds[ev.matchId]) continue;
+                if (ev.type === 'yellow') {
+                    fairPlayByTeam[ev.teamId] = (fairPlayByTeam[ev.teamId] || 0) + 1;
+                } else if (ev.type === 'red') {
+                    fairPlayByTeam[ev.teamId] = (fairPlayByTeam[ev.teamId] || 0) + 3;
+                }
+            }
+
+            var rows = [];
+            for (var i = 0; i < (t.teamIds || []).length; i++) {
                 var tid = t.teamIds[i];
                 var team = findTeam(tid);
+                if (!team) continue;
                 var pj = 0, pg = 0, pe = 0, pp = 0, gf = 0, gc = 0;
 
-                for (var j = 0; j < db.matches.length; j++) {
-                    var m = db.matches[j];
-                    if (m.tournamentId === t.id && (m.status === 'finished' || m.status === 'live')) {
-                        // Las fases eliminatorias (Semifinales y Gran Final) no alteran los puntos de la fase regular
-                        if (m.round === 'Semifinal 1' || m.round === 'Semifinal 2' || m.round === 'GRAN FINAL') {
-                            continue;
-                        }
+                for (var j = 0; j < regMatches.length; j++) {
+                    var m = regMatches[j];
+                    if (m.status === 'finished' || m.status === 'live') {
                         if (m.homeId === tid || m.awayId === tid) {
                             pj++;
                             var isHome = (m.homeId === tid);
@@ -809,10 +826,7 @@
                             gc += sAgainst;
                             if (sFor > sAgainst) pg++;
                             else if (sFor < sAgainst) pp++;
-                            else {
-                                // Si hubo definición por penales en fase regular, o empate normal
-                                pe++;
-                            }
+                            else pe++;
                         }
                     }
                 }
@@ -823,16 +837,67 @@
                     color: team.color,
                     pj: pj, pg: pg, pe: pe, pp: pp, gf: gf, gc: gc,
                     dg: gf - gc,
-                    pts: (pg * 3) + pe
+                    pts: (pg * 3) + pe,
+                    fairPlay: fairPlayByTeam[tid] || 0
                 });
             }
 
+            // 1° PTS (mayor a menor), 2° DG (mayor a menor), 3° GF (mayor a menor)
             rows.sort(function(a, b) {
                 if (b.pts !== a.pts) return b.pts - a.pts;
                 if (b.dg !== a.dg) return b.dg - a.dg;
                 return b.gf - a.gf;
             });
-            return rows;
+
+            // 4° Enfrentamiento directo (mini-tabla para 2 o más equipos) -> 5° Fair Play -> 6° Alfabético
+            var resolved = [];
+            var idx = 0;
+            while (idx < rows.length) {
+                var end = idx + 1;
+                while (
+                    end < rows.length &&
+                    rows[end].pts === rows[idx].pts &&
+                    rows[end].dg === rows[idx].dg &&
+                    rows[end].gf === rows[idx].gf
+                ) {
+                    end++;
+                }
+                var group = rows.slice(idx, end);
+                if (group.length > 1) {
+                    var tiedMap = {};
+                    var h2h = {};
+                    for (var gIdx = 0; gIdx < group.length; gIdx++) {
+                        tiedMap[group[gIdx].teamId] = true;
+                        h2h[group[gIdx].teamId] = { pts: 0, dg: 0 };
+                    }
+                    for (var hmIdx = 0; hmIdx < regMatches.length; hmIdx++) {
+                        var hm = regMatches[hmIdx];
+                        if (hm.status !== 'finished') continue;
+                        if (!tiedMap[hm.homeId] || !tiedMap[hm.awayId]) continue;
+                        var hs = hm.homeScore || 0;
+                        var as = hm.awayScore || 0;
+                        h2h[hm.homeId].dg += (hs - as);
+                        h2h[hm.awayId].dg += (as - hs);
+                        if (hs > as) h2h[hm.homeId].pts += 3;
+                        else if (as > hs) h2h[hm.awayId].pts += 3;
+                        else {
+                            h2h[hm.homeId].pts += 1;
+                            h2h[hm.awayId].pts += 1;
+                        }
+                    }
+                    group.sort(function(a, b) {
+                        var h2hPtsDiff = h2h[b.teamId].pts - h2h[a.teamId].pts;
+                        if (h2hPtsDiff !== 0) return h2hPtsDiff;
+                        var h2hDgDiff = h2h[b.teamId].dg - h2h[a.teamId].dg;
+                        if (h2hDgDiff !== 0) return h2hDgDiff;
+                        if (a.fairPlay !== b.fairPlay) return a.fairPlay - b.fairPlay;
+                        return String(a.name || '').localeCompare(String(b.name || ''), 'es', { sensitivity: 'base' });
+                    });
+                }
+                for (var k = 0; k < group.length; k++) resolved.push(group[k]);
+                idx = end;
+            }
+            return resolved;
         }
 
         // =========================================================================
@@ -945,6 +1010,7 @@
             saveDB();
             syncSocketAuthRoom();
             renderViewport();
+            pullLatestStateNow(true);
             notify('Modo Espectador activado');
         }
 
@@ -5240,6 +5306,7 @@
                 var item = tMatches[k];
                 var h = findTeam(item.homeId);
                 var a = findTeam(item.awayId);
+                if (!h || !a) continue;
                 var sel = (activeMatch && activeMatch.id === item.id);
                 listHtml += '<div onclick="selectRefMatch(\'' + item.id + '\')" class="p-3.5 rounded-2xl border cursor-pointer transition ' +
                     (sel ? 'bg-slate-800 border-amber-400' : 'bg-slate-900 border-slate-800') + '">' +
@@ -6908,6 +6975,7 @@
             if (matchObj) {
                 var h = findTeam(matchObj.homeId);
                 var a = findTeam(matchObj.awayId);
+                if (!h || !a) return '';
                 label = (h ? h.name : 'Local') + ' vs ' + (a ? a.name : 'Visitante');
             }
             confirmDangerousAction(
@@ -7477,6 +7545,7 @@
                 }
                 var h = findTeam(matchObj.homeId);
                 var a = findTeam(matchObj.awayId);
+                if (!h || !a) return '';
                 var hasPen = (matchObj.homePenalties !== null && matchObj.homePenalties !== undefined && matchObj.awayPenalties !== null && matchObj.awayPenalties !== undefined);
                 return '<div onclick="openMatchReportModal(\'' + matchObj.id + '\')" class="p-3.5 rounded-2xl bg-slate-900 border border-amber-500/40 cursor-pointer space-y-2">' +
                     '<div class="flex items-center justify-between text-[10px] font-mono">' +
@@ -7726,11 +7795,11 @@
                 }
                 t.teamIds.push(teamId);
                 ensureLocalEnrollmentDebt(t, teamId);
-                notify('' + c.name + ' incluido en ' + t.name + ' (deuda de inscripción creada)');
+                notify((c ? c.name : 'Equipo') + ' incluido en ' + t.name + ' (deuda de inscripción creada)');
             } else {
                 t.teamIds.splice(idx, 1);
                 removeLocalUnpaidEnrollmentDebt(t.id, teamId);
-                notify('' + c.name + ' retirado de ' + t.name);
+                notify((c ? c.name : 'Equipo') + ' retirado de ' + t.name);
             }
             saveDB();
             renderViewport();
@@ -7976,26 +8045,40 @@
             var trs = '';
             for (var i = 0; i < rows.length; i++) {
                 var r = rows[i];
-                trs += '<tr class="border-b border-slate-800/70">' +
-                    '<td class="py-3 pl-2 font-mono font-bold text-emerald-400">' + (i + 1) + '</td>' +
-                    '<td class="py-3 font-bold text-white">' + r.name + '</td>' +
-                    '<td class="py-3 text-center font-mono">' + r.pj + '</td>' +
-                    '<td class="py-3 text-center font-mono">' + r.pg + '</td>' +
-                    '<td class="py-3 text-center font-mono">' + r.pe + '</td>' +
-                    '<td class="py-3 text-center font-mono">' + r.pp + '</td>' +
-                    '<td class="py-3 text-center font-mono text-emerald-400">' + (r.dg > 0 ? ('+' + r.dg) : r.dg) + '</td>' +
-                    '<td class="py-3 text-right pr-2 font-mono font-black text-white">' + r.pts + '</td>' +
+                trs += '<tr class="border-b border-slate-800/70 hover:bg-slate-900/40">' +
+                    '<td class="py-3 pl-2 pr-1.5 font-mono font-bold text-emerald-400 whitespace-nowrap">' + (i + 1) + '</td>' +
+                    '<td class="py-3 pr-2 font-bold text-white whitespace-nowrap">' + r.name + '</td>' +
+                    '<td class="py-3 px-1.5 text-center font-mono whitespace-nowrap">' + r.pj + '</td>' +
+                    '<td class="py-3 px-1.5 text-center font-mono whitespace-nowrap">' + r.pg + '</td>' +
+                    '<td class="py-3 px-1.5 text-center font-mono whitespace-nowrap">' + r.pe + '</td>' +
+                    '<td class="py-3 px-1.5 text-center font-mono whitespace-nowrap">' + r.pp + '</td>' +
+                    '<td class="py-3 px-1.5 text-center font-mono text-cyan-300 whitespace-nowrap">' + r.gf + '</td>' +
+                    '<td class="py-3 px-1.5 text-center font-mono text-rose-300 whitespace-nowrap">' + r.gc + '</td>' +
+                    '<td class="py-3 px-1.5 text-center font-mono text-emerald-400 whitespace-nowrap">' + (r.dg > 0 ? ('+' + r.dg) : r.dg) + '</td>' +
+                    '<td class="py-3 pl-1.5 pr-2 text-right font-mono font-black text-white whitespace-nowrap">' + r.pts + '</td>' +
                 '</tr>';
             }
             if (!trs) {
-                trs = '<tr><td colspan="8" class="py-4 text-center text-xs text-slate-400">Aún no hay clubes inscritos en este torneo.</td></tr>';
+                trs = '<tr><td colspan="10" class="py-4 text-center text-xs text-slate-400">Aún no hay clubes inscritos en este torneo.</td></tr>';
             }
-            return '<div class="glass-panel p-5 border border-slate-800 overflow-x-auto">' +
-                '<h3 class="text-base font-black text-white m-0 mb-3">Tabla de Posiciones Oficial</h3>' +
+            return '<div class="glass-panel p-4 sm:p-5 border border-slate-800 overflow-x-auto">' +
+                '<div class="flex flex-wrap items-center justify-between gap-2 mb-3">' +
+                    '<h3 class="text-base font-black text-white m-0">Tabla de Posiciones Oficial</h3>' +
+                    '<span class="text-[10px] font-mono text-slate-400">Desempate: PTS • DG • GF • Duelo Directo • Fair Play</span>' +
+                '</div>' +
                 '<table class="w-full text-left border-collapse text-xs sm:text-sm">' +
                     '<thead>' +
                         '<tr class="border-b border-slate-800 text-slate-400 uppercase text-[11px]">' +
-                            '<th class="py-2 pl-2">#</th><th class="py-2">Club</th><th class="py-2 text-center">PJ</th><th class="py-2 text-center">PG</th><th class="py-2 text-center">PE</th><th class="py-2 text-center">PP</th><th class="py-2 text-center">DG</th><th class="py-2 text-right pr-2">PTS</th>' +
+                            '<th class="py-2 pl-2 pr-1.5 whitespace-nowrap">Pos</th>' +
+                            '<th class="py-2 pr-2 whitespace-nowrap">Equipo</th>' +
+                            '<th class="py-2 px-1.5 text-center whitespace-nowrap">PJ</th>' +
+                            '<th class="py-2 px-1.5 text-center whitespace-nowrap">PG</th>' +
+                            '<th class="py-2 px-1.5 text-center whitespace-nowrap">PE</th>' +
+                            '<th class="py-2 px-1.5 text-center whitespace-nowrap">PP</th>' +
+                            '<th class="py-2 px-1.5 text-center whitespace-nowrap">GF</th>' +
+                            '<th class="py-2 px-1.5 text-center whitespace-nowrap">GC</th>' +
+                            '<th class="py-2 px-1.5 text-center whitespace-nowrap">DG</th>' +
+                            '<th class="py-2 pl-1.5 pr-2 text-right whitespace-nowrap">PTS</th>' +
                         '</tr>' +
                     '</thead>' +
                     '<tbody>' + trs + '</tbody>' +
