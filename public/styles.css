@@ -37,13 +37,47 @@ body {
     background: linear-gradient(90deg, #10B981 0%, #06B6D4 100%);
     color: #020617;
     font-weight: 800;
-    border-radius: 14px;
+    border-radius: 12px;
     border: none;
     cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    line-height: 1.2;
     transition: transform 0.15s ease, opacity 0.15s ease;
 }
 .btn-primary-gradient:active {
     transform: scale(0.98);
+}
+.btn-primary-gradient:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+button,
+.btn-action-uniform {
+    min-height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    line-height: 1.2;
+}
+
+.mobile-action-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.mobile-action-group > button {
+    min-height: 32px;
+    padding: 6px 10px;
+    white-space: nowrap;
 }
 
 /* Cancha de Fútbol 2D Interactiva */
@@ -108,6 +142,7 @@ body {
     padding: 11px 14px;
     border-radius: 12px;
     font-size: 14px;
+    color-scheme: dark;
 }
 .fallback-input:focus {
     outline: none;
@@ -209,22 +244,39 @@ body {
     .mobile-nav-scroll > div {
         flex: 0 0 auto;
         white-space: nowrap;
+        min-height: 36px;
+        padding-top: 8px;
+        padding-bottom: 8px;
     }
 
     .mobile-header-actions {
         width: 100%;
         display: grid !important;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 6px !important;
+        grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+        gap: 8px !important;
     }
     .mobile-header-actions > button {
         width: 100%;
-        padding: 8px 6px !important;
+        min-height: 38px !important;
+        padding: 8px 10px !important;
         font-size: 11px !important;
         text-align: center;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        border-radius: 12px !important;
+    }
+
+    .mobile-action-group {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
+        gap: 6px;
+    }
+    .mobile-action-group > button {
+        width: 100%;
+        min-height: 34px !important;
+        font-size: 11px !important;
     }
 
     .mobile-compact-pad {

@@ -12,10 +12,10 @@ const { Pool } = require('pg');
 const { Server } = require('socket.io');
 
 process.on('unhandledRejection', (reason) => {
-  console.error('⚠️ Promesa rechazada no controlada:', reason && reason.message ? reason.message : reason);
+  console.error('Promesa rechazada no controlada:', reason && reason.message ? reason.message : reason);
 });
 process.on('uncaughtException', (err) => {
-  console.error('⚠️ Excepción no controlada:', err && err.message ? err.message : err);
+  console.error('Excepción no controlada:', err && err.message ? err.message : err);
 });
 
 const app = express();
@@ -49,7 +49,7 @@ function createDbPool(forceSsl) {
     connectionTimeoutMillis: 5000
   });
   newPool.on('error', (err) => {
-    console.error('⚠️ Error inesperado en conexión inactiva de PostgreSQL:', err.message);
+    console.error('Error inesperado en conexión inactiva de PostgreSQL:', err.message);
   });
   return newPool;
 }
@@ -109,7 +109,7 @@ async function ensureOfficialAccounts(client) {
 
 async function initDatabase() {
   if (!pool) {
-    console.log('ℹ️ Sin DATABASE_URL configurada: operando en modo autónomo.');
+    console.log('ℹ Sin DATABASE_URL configurada: operando en modo autónomo.');
     return;
   }
 
@@ -183,12 +183,12 @@ async function initDatabase() {
           TRUNCATE TABLE match_events, matches, club_payments, club_staff, players, tournament_registrations, tournaments, teams, users, audit_logs
           RESTART IDENTITY CASCADE
         `);
-        console.log('🧹 Datos demo previos eliminados para lanzamiento oficial en producción.');
+        console.log('Datos demo previos eliminados para lanzamiento oficial en producción.');
       }
 
       await ensureOfficialAccounts(client);
       await client.query('COMMIT');
-      console.log('✅ Base de datos PostgreSQL de Liga F7 Caracas lista en modo oficial de producción.');
+      console.log('Base de datos PostgreSQL de Liga F7 Caracas lista en modo oficial de producción.');
       dbReady = true;
       return;
     } catch (err) {
@@ -205,13 +205,13 @@ async function initDatabase() {
         pool = createDbPool(true);
         continue;
       }
-      console.warn(`⏳ Intento ${attempt}/6 conectando a PostgreSQL: ${msg}`);
+      console.warn(`Intento ${attempt}/6 conectando a PostgreSQL: ${msg}`);
       await new Promise((r) => setTimeout(r, 2500));
     } finally {
       if (client) client.release();
     }
   }
-  console.error('⚠️ No se pudo inicializar PostgreSQL tras varios intentos.');
+  console.error('No se pudo inicializar PostgreSQL tras varios intentos.');
 }
 
 async function getFullState(clientOrPool = pool) {
@@ -1087,7 +1087,11 @@ app.put('/api/players/:playerId/toggle-starter', authenticateToken, authorizeRol
         [coord_x, coord_y, sort_order, player.id]
       );
     } else {
-      await client.query('UPDATE players SET is_starter = TRUE, coord_x = NULL, coord_y = NULL WHERE id = $1', [player.id]);
+      const customX = req.body.customX !== undefined && req.body.customX !== null ? Number(req.body.customX) : null;
+      const customY = req.body.customY !== undefined && req.body.customY !== null ? Number(req.body.customY) : null;
+      const validX = customX !== null && !Number.isNaN(customX) ? Math.max(5, Math.min(95, customX)) : null;
+      const validY = customY !== null && !Number.isNaN(customY) ? Math.max(5, Math.min(95, customY)) : null;
+      await client.query('UPDATE players SET is_starter = TRUE, coord_x = $1, coord_y = $2 WHERE id = $3', [validX, validY, player.id]);
     }
 
     await client.query('COMMIT');
@@ -1152,16 +1156,40 @@ app.post('/api/players', authenticateToken, authorizeRoles('club'), async (req, 
       });
     }
 
+    const lettersOnlyRegex = /^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$/;
+    if ((cleanFirst && !lettersOnlyRegex.test(cleanFirst)) || (cleanLast && !lettersOnlyRegex.test(cleanLast)) || !lettersOnlyRegex.test(fullName)) {
+      return res.status(400).json({
+        error: 'Los nombres y apellidos del jugador solo pueden contener letras y espacios.'
+      });
+    }
+    if (cleanFirst.length > 60 || cleanLast.length > 60 || fullName.length > 120) {
+      return res.status(400).json({
+        error: 'Los nombres y apellidos exceden el máximo de caracteres permitido (60 por campo).'
+      });
+    }
+
+    const cleanIdNumber = String(idNumber || '').trim();
+    const cleanRepId = String(repIdNumber || '').trim();
+    if (cleanIdNumber && (!/^\d{5,12}$/.test(cleanIdNumber))) {
+      return res.status(400).json({ error: 'La cédula del jugador debe contener solo números (entre 5 y 12 dígitos).' });
+    }
+    if (cleanRepId && (!/^\d{5,12}$/.test(cleanRepId))) {
+      return res.status(400).json({ error: 'La cédula del representante debe contener solo números (entre 5 y 12 dígitos).' });
+    }
+
     // Validar edad dinámica según la categoría del equipo / sub-equipo
     const teamCatRes = await pool.query('SELECT category_label FROM teams WHERE id = $1', [teamId]);
     const ageBounds = getCategoryAgeBounds(teamCatRes.rows[0]?.category_label);
     const bParts = String(birthDate).split('-');
+    let ageYears = 0;
     if (bParts.length === 3) {
-      const bDateObj = new Date(Number(bParts[0]), Number(bParts[1]) - 1, Number(bParts[2]));
+      const bYear = Number(bParts[0]);
+      const bMonth = Number(bParts[1]);
+      const bDay = Number(bParts[2]);
       const now = new Date();
-      let ageYears = now.getFullYear() - bDateObj.getFullYear();
-      const mDiff = now.getMonth() - bDateObj.getMonth();
-      if (mDiff < 0 || (mDiff === 0 && now.getDate() < bDateObj.getDate())) {
+      ageYears = now.getUTCFullYear() - bYear;
+      const mDiff = (now.getUTCMonth() + 1) - bMonth;
+      if (mDiff < 0 || (mDiff === 0 && now.getUTCDate() < bDay)) {
         ageYears--;
       }
       if (ageYears < ageBounds.minAge || ageYears > ageBounds.maxAge) {
@@ -1171,7 +1199,13 @@ app.post('/api/players', authenticateToken, authorizeRoles('club'), async (req, 
       }
     }
 
-    if (req.body.hasIdCard && (!idNumber || !playerIdDoc)) {
+    if (ageYears >= 18 && (!cleanIdNumber || !playerIdDoc)) {
+      return res.status(400).json({
+        error: 'El jugador es mayor de edad (18+ años): su número de cédula (solo números) y la foto de la cédula son obligatorios.'
+      });
+    }
+
+    if (req.body.hasIdCard && (!cleanIdNumber || !playerIdDoc)) {
       return res.status(400).json({
         error: 'Si el jugador posee Cédula de Identidad, debes indicar el número y subir obligatoriamente la foto de su identificación.'
       });
@@ -1198,9 +1232,9 @@ app.post('/api/players', authenticateToken, authorizeRoles('club'), async (req, 
         cleanFirst || fullName,
         cleanLast,
         birthDate,
-        idNumber || null,
+        cleanIdNumber || null,
         schoolJoinDate,
-        repIdNumber || null,
+        cleanRepId || null,
         Boolean(hasSpecialCondition),
         hasSpecialCondition ? specialConditionDetail : null,
         photoUrl || null,
@@ -1489,11 +1523,38 @@ app.post('/api/staff', authenticateToken, authorizeRoles('club'), async (req, re
         error: 'Nombres, apellidos, cargo, cédula y las imágenes de los documentos del cuerpo técnico son obligatorios.'
       });
     }
+    const lettersOnlyRegex = /^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s]+$/;
+    if (!lettersOnlyRegex.test(firstName.trim()) || !lettersOnlyRegex.test(lastName.trim())) {
+      return res.status(400).json({ error: 'Los nombres y apellidos del cuerpo técnico solo pueden contener letras.' });
+    }
+    if (firstName.trim().length > 60 || lastName.trim().length > 60) {
+      return res.status(400).json({ error: 'Los nombres y apellidos no pueden superar 60 caracteres.' });
+    }
+    const cleanStaffId = String(idNumber || '').trim();
+    if (!/^\d{5,12}$/.test(cleanStaffId)) {
+      return res.status(400).json({ error: 'La cédula del integrante debe contener solo números (5 a 12 dígitos).' });
+    }
+    const cleanPhone = String(phone || '').trim();
+    if (cleanPhone && !/^\d{7,15}$/.test(cleanPhone)) {
+      return res.status(400).json({ error: 'El teléfono debe contener solo números (7 a 15 dígitos).' });
+    }
+    if (birthDate) {
+      const bParts = String(birthDate).split('-');
+      if (bParts.length === 3) {
+        const now = new Date();
+        let sAge = now.getUTCFullYear() - Number(bParts[0]);
+        const mDiff = (now.getUTCMonth() + 1) - Number(bParts[1]);
+        if (mDiff < 0 || (mDiff === 0 && now.getUTCDate() < Number(bParts[2]))) sAge--;
+        if (sAge < 18 || sAge > 85) {
+          return res.status(400).json({ error: 'El integrante del cuerpo técnico debe ser mayor de edad (18 a 85 años).' });
+        }
+      }
+    }
 
     await pool.query(
       `INSERT INTO club_staff (team_id, first_name, last_name, role_title, id_number, birth_date, phone, join_date, id_doc, license_doc)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [teamId, firstName.trim(), lastName.trim(), roleTitle, idNumber.trim(), birthDate || null, phone || null, joinDate || null, idDoc, licenseDoc]
+      [teamId, firstName.trim(), lastName.trim(), roleTitle, cleanStaffId, birthDate || null, cleanPhone || null, joinDate || null, idDoc, licenseDoc]
     );
 
     const state = await broadcastState();
@@ -1692,7 +1753,7 @@ app.post('/api/tournaments/:tournamentId/playoffs', authenticateToken, authorize
       );
     } else if (stage === 'final') {
       await client.query(
-        "DELETE FROM matches WHERE tournament_id = $1 AND round_name = '🏆 GRAN FINAL' AND status = 'scheduled'",
+        "DELETE FROM matches WHERE tournament_id = $1 AND round_name = 'GRAN FINAL' AND status = 'scheduled'",
         [tournamentId]
       );
     }
@@ -1860,7 +1921,7 @@ async function autoAdvanceFinalIfReady(clientOrPool, matchId) {
   const pitchSize = tRes.rows[0]?.pitch_size || '7v7';
 
   const existingFinal = await clientOrPool.query(
-    "SELECT id, status FROM matches WHERE tournament_id = $1 AND round_name = '🏆 GRAN FINAL' ORDER BY id DESC LIMIT 1",
+    "SELECT id, status FROM matches WHERE tournament_id = $1 AND round_name = 'GRAN FINAL' ORDER BY id DESC LIMIT 1",
     [tourneyId]
   );
 
@@ -1874,7 +1935,7 @@ async function autoAdvanceFinalIfReady(clientOrPool, matchId) {
   } else {
     await clientOrPool.query(
       `INSERT INTO matches (tournament_id, round_name, match_date, pitch_name, home_team_id, away_team_id, home_score, away_score, status, period, current_minute)
-       VALUES ($1, '🏆 GRAN FINAL', 'Gran Final • 21:00', $2, $3, $4, 0, 0, 'scheduled', '1T', 0)`,
+       VALUES ($1, 'GRAN FINAL', 'Gran Final • 21:00', $2, $3, $4, 0, 0, 'scheduled', '1T', 0)`,
       [tourneyId, `Estadio Principal (${pitchSize})`, finalistA, finalistB]
     );
   }
@@ -2117,6 +2178,6 @@ app.get('*', (req, res, next) => {
 const PORT = process.env.PORT || 3000;
 initDatabase().finally(() => {
   server.listen(PORT, () => {
-    console.log(`🚀 Servidor Liga F7 Caracas activo en puerto ${PORT}`);
+    console.log(`Servidor Liga F7 Caracas activo en puerto ${PORT}`);
   });
 });
