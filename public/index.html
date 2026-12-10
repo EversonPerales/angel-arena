@@ -676,9 +676,18 @@
             return true;
         }
 
+        var isRefreshingLucide = false;
+
         function refreshLucideIcons() {
-            if (window.lucide && typeof window.lucide.createIcons === 'function') {
-                try { window.lucide.createIcons(); } catch (e) {}
+            if (isRefreshingLucide) return;
+            isRefreshingLucide = true;
+            try {
+                if (window.lucide && typeof window.lucide.createIcons === 'function' && document.querySelector('i[data-lucide]')) {
+                    window.lucide.createIcons();
+                }
+            } catch (e) {
+            } finally {
+                isRefreshingLucide = false;
             }
             snapshotSelectOptions(document);
         }
@@ -8251,7 +8260,12 @@
             initRealtimeSync();
             var modalBodyEl = document.getElementById('global-modal-body');
             if (modalBodyEl && typeof MutationObserver !== 'undefined') {
-                new MutationObserver(function() { refreshLucideIcons(); }).observe(modalBodyEl, { childList: true, subtree: true });
+                var modalObs = new MutationObserver(function() {
+                    modalObs.disconnect();
+                    refreshLucideIcons();
+                    modalObs.observe(modalBodyEl, { childList: true, subtree: false });
+                });
+                modalObs.observe(modalBodyEl, { childList: true, subtree: false });
             }
             document.addEventListener('change', function(e) {
                 if (e.target && e.target.tagName === 'SELECT') {
